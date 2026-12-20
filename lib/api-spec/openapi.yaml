@@ -1,0 +1,692 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: auth
+    description: Company account authentication
+  - name: admin
+    description: Company access requests and user administration
+  - name: watermark
+    description: Logo and watermark settings
+  - name: batches
+    description: Photo batch history
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /auth/google:
+    get:
+      operationId: beginGoogleOAuth
+      tags: [auth]
+      summary: Start Google OAuth with a PKCE challenge for mobile or web
+      parameters:
+        - name: challenge
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 43
+            maxLength: 43
+            pattern: "^[A-Za-z0-9_-]{43}$"
+        - name: client
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [mobile, web]
+            default: mobile
+      responses:
+        "302":
+          description: Redirects to Google's consent page
+        "400":
+          description: Invalid PKCE challenge
+        "503":
+          description: Google OAuth is not configured
+  /auth/google/callback:
+    get:
+      operationId: completeGoogleOAuth
+      tags: [auth]
+      summary: Complete Google's server-side OAuth callback
+      description: The canonical Google redirect URI is the API origin followed by /auth/google/callback. The API also serves this path beneath /api for compatibility. After code verification, the API redirects to the fixed mobile or web return path with a one-time login code.
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirects to the selected client's fixed return path with a one-time login code; never includes a session token
+        "400":
+          description: OAuth state or authorization response is invalid
+        "410":
+          description: OAuth transaction expired
+  /auth/config:
+    get:
+      operationId: getAuthConfig
+      tags: [auth]
+      summary: Check whether Google sign-in is configured
+      responses:
+        "200":
+          description: Public sign-in readiness; no credentials are returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthConfig"
+  /auth/exchange:
+    post:
+      operationId: exchangeOAuthLoginCode
+      tags: [auth]
+      summary: Exchange a one-time login code for an app session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OAuthExchangeInput"
+      responses:
+        "200":
+          description: Approved full session or pending/denied limited session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "400":
+          description: The verifier does not match or the code is invalid
+        "410":
+          description: The one-time login code has expired or was already used
+  /auth/refresh:
+    post:
+      operationId: refreshSession
+      tags: [auth]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Session renewed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+  /me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Read the current account approval status
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current account profile and approval status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "401":
+          description: Session is invalid or access was removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /admin/requests:
+    get:
+      operationId: getAdminRequests
+      tags: [admin]
+      summary: List pending access requests
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Pending requests, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminUser"
+        "403":
+          description: Admin role required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /admin/users:
+    get:
+      operationId: getAdminUsers
+      tags: [admin]
+      summary: List approved users
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Approved users ordered by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminUser"
+        "403":
+          description: Admin role required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /admin/users/{id}/approve:
+    post:
+      operationId: approveAccessRequest
+      tags: [admin]
+      summary: Approve a pending access request
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: Approved user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "409":
+          description: The account is no longer pending
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /admin/users/{id}/deny:
+    post:
+      operationId: denyAccessRequest
+      tags: [admin]
+      summary: Deny a pending access request
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessDecisionInput"
+      responses:
+        "200":
+          description: Denied user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "409":
+          description: The account is no longer pending
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /admin/users/{id}/remove:
+    post:
+      operationId: removeUserAccess
+      tags: [admin]
+      summary: Remove access from an approved user
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: Removed user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "409":
+          description: The last admin cannot be removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /admin/users/{id}/role:
+    post:
+      operationId: updateUserRole
+      tags: [admin]
+      summary: Change an approved user's role
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminRoleInput"
+      responses:
+        "200":
+          description: Updated user role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "409":
+          description: The last admin cannot be demoted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [watermark]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Organization watermark settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatermarkSettings"
+    put:
+      operationId: updateSettings
+      tags: [watermark]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WatermarkSettingsInput"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatermarkSettings"
+        "403":
+          description: Admin role required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /batches:
+    get:
+      operationId: getBatches
+      tags: [batches]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Recent batches visible to the signed-in user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Batch"
+    post:
+      operationId: createBatch
+      tags: [batches]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchInput"
+      responses:
+        "201":
+          description: Batch recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Batch"
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+      required: [error]
+    AppUser:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [admin, staff]
+        status:
+          type: string
+          enum: [pending, approved, denied, removed]
+        reason:
+          type: ["string", "null"]
+      required: [id, email, displayName, role, status]
+    AuthConfig:
+      type: object
+      properties:
+        configured:
+          type: boolean
+        message:
+          type: ["string", "null"]
+      required: [configured, message]
+    OAuthExchangeInput:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 32
+          maxLength: 128
+        verifier:
+          type: string
+          minLength: 43
+          maxLength: 128
+          pattern: "^[A-Za-z0-9._~-]+$"
+      required: [code, verifier]
+    AuthSession:
+      type: object
+      properties:
+        token:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        scope:
+          type: string
+          enum: [full, limited]
+        user:
+          $ref: "#/components/schemas/AppUser"
+      required: [token, expiresAt, scope, user]
+    Me:
+      type: object
+      properties:
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [admin, staff]
+        status:
+          type: string
+          enum: [pending, approved, denied, removed]
+        reason:
+          type: ["string", "null"]
+      required: [email, name, role, status]
+    AdminUser:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [admin, staff]
+        status:
+          type: string
+          enum: [pending, approved, denied, removed]
+        requestedAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type: ["string", "null"]
+          format: date-time
+        reason:
+          type: ["string", "null"]
+      required: [id, email, name, role, status, requestedAt, decidedAt, reason]
+    AccessDecisionInput:
+      type: object
+      properties:
+        reason:
+          type: ["string", "null"]
+          maxLength: 500
+    AdminRoleInput:
+      type: object
+      properties:
+        role:
+          type: string
+          enum: [admin, staff]
+      required: [role]
+    WatermarkSettings:
+      type: object
+      properties:
+        logoBase64:
+          type: ["string", "null"]
+        logoMime:
+          type: ["string", "null"]
+        logoWidth:
+          type: ["integer", "null"]
+        logoHeight:
+          type: ["integer", "null"]
+        logoHasTransparency:
+          type: ["boolean", "null"]
+        opacity:
+          type: integer
+        sizePct:
+          type: number
+        spacing:
+          type: number
+        angleDeg:
+          type: integer
+        updatedAt:
+          type: ["string", "null"]
+          format: date-time
+        version:
+          type: integer
+      required:
+        - logoBase64
+        - logoMime
+        - logoWidth
+        - logoHeight
+        - logoHasTransparency
+        - opacity
+        - sizePct
+        - spacing
+        - angleDeg
+        - updatedAt
+        - version
+    WatermarkSettingsInput:
+      type: object
+      properties:
+        logoBase64:
+          type: string
+        logoMime:
+          type: string
+          enum: [image/png, image/webp]
+        logoWidth:
+          type: integer
+          minimum: 1
+        logoHeight:
+          type: integer
+          minimum: 1
+        logoHasTransparency:
+          type: boolean
+        opacity:
+          type: integer
+          minimum: 5
+          maximum: 80
+        sizePct:
+          type: number
+          minimum: 5
+          maximum: 50
+        spacing:
+          type: number
+          minimum: 0.25
+          maximum: 3
+        angleDeg:
+          type: integer
+          minimum: -90
+          maximum: 90
+      required:
+        - logoBase64
+        - logoMime
+        - logoWidth
+        - logoHeight
+        - logoHasTransparency
+        - opacity
+        - sizePct
+        - spacing
+        - angleDeg
+    BatchItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        originalName:
+          type: string
+        outputName:
+          type: string
+        status:
+          type: string
+          enum: [saved, failed]
+        errorMessage:
+          type: ["string", "null"]
+      required: [id, originalName, outputName, status, errorMessage]
+    Batch:
+      type: object
+      properties:
+        id:
+          type: integer
+        userId:
+          type: integer
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        photoCount:
+          type: integer
+        successCount:
+          type: integer
+        failedCount:
+          type: integer
+        folder:
+          type: string
+        settingsVersion:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BatchItem"
+      required:
+        - id
+        - userId
+        - startedAt
+        - finishedAt
+        - photoCount
+        - successCount
+        - failedCount
+        - folder
+        - settingsVersion
+        - items
+    BatchItemInput:
+      type: object
+      properties:
+        originalName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        outputName:
+          type: string
+          maxLength: 255
+        status:
+          type: string
+          enum: [saved, failed]
+        errorMessage:
+          type: ["string", "null"]
+          maxLength: 500
+      required: [originalName, outputName, status, errorMessage]
+    BatchInput:
+      type: object
+      properties:
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        photoCount:
+          type: integer
+          minimum: 1
+          maximum: 10
+        successCount:
+          type: integer
+          minimum: 0
+        failedCount:
+          type: integer
+          minimum: 0
+        folder:
+          type: string
+          pattern: "^Pictures/[A-Za-z]+ [0-9]{4}$"
+        settingsVersion:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/BatchItemInput"
+      required:
+        - startedAt
+        - finishedAt
+        - photoCount
+        - successCount
+        - failedCount
+        - folder
+        - settingsVersion
+        - items
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1

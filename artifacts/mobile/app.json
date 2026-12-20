@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "Photo Watermarker",
+    "slug": "mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon-coral-reef.png",
+    "scheme": "photowatermarker",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "backgroundColor": "#FFF6F4"
+    },
+    "ios": {
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.replit.photowatermarker",
+      "versionCode": 1
+    },
+    "web": {
+      "favicon": "./assets/images/icon-coral-reef.png",
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose photos to watermark on this device.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "View your saved watermarked photos.",
+          "savePhotosPermission": "Save watermarked copies to Pictures.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 29
+          }
+        }
+      ],
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

@@ -1,0 +1,80 @@
+# See https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
+
+# generated build output and native projects
+dist/
+build/
+android/
+ios/
+.expo/
+.expo-shared/
+.next/
+.turbo/
+.svelte-kit/
+.nuxt/
+.output/
+.vercel/
+web-build/
+static-build/
+tmp/
+out-tsc/
+coverage/
+*.tsbuildinfo
+
+# local environment files (keep the safe template in version control)
+.env
+.env.*
+!.env.example
+
+# signing credentials
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.pem
+*.key
+credentials.json
+
+# logs
+logs/
+*.log
+*.log.*
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# dependencies
+node_modules/
+
+# IDEs and editors
+/.idea
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+
+# IDE - VSCode
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# misc
+/.sass-cache
+/connect.lock
+/typings
+
+# System Files
+.DS_Store
+Thumbs.db
+
+.cursor/rules/nx-rules.mdc
+.github/instructions/nx.instructions.md
+
+# Replit
+.cache/
+.local/

@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Photo Watermarker Web"
+description = "A browser-based Photo Watermarker that signs company users in, manages shared logo settings and access approvals, watermarks photos locally in the browser, and downloads finished copies without uploading photo contents."
+version = "1.0.0"
+id = "artifacts/watermarker-web"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 26229
+
+[services.development]
+run = "pnpm --filter @workspace/watermarker-web run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/watermarker-web", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/watermarker-web/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "26229"
+BASE_PATH = "/"
