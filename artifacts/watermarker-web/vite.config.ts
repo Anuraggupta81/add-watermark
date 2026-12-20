@@ -19,6 +19,11 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
+const apiTarget = `http://localhost:${process.env.API_PORT ?? '8080'}`;
+const apiProxy = Object.fromEntries(
+  ['/auth', '/api', '/me'].map((route) => [route, { target: apiTarget }]),
+);
+
 const basePath = process.env.BASE_PATH;
 
 if (!basePath) {
@@ -72,6 +77,8 @@ export default defineConfig({
     fs: {
       strict: true,
     },
+    // Forward API routes to the local API server during development.
+    proxy: apiProxy,
   },
   preview: {
     port,

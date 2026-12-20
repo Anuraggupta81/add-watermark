@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Photo Watermarker API",
+    "slug": "photo-watermarker-api",
+    "version": "1.0.0",
+    "scheme": "photowatermarker-api",
+    "web": {
+      "bundler": "metro",
+      "output": "server"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "4b502520-b45f-4f6a-a012-a2ec4d96685e"
+      }
+    },
+    "owner": "vgtechconsultingptyltd"
+  }
+}

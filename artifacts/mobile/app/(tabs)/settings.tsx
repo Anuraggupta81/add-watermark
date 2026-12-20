@@ -143,7 +143,7 @@ export default function SettingsScreen() {
     current.logoHeight
       ? {
           logoBase64: current.logoBase64,
-          logoMime: current.logoMime as "image/png" | "image/webp",
+          logoMime: current.logoMime as "image/png" | "image/jpeg" | "image/webp",
           logoWidth: current.logoWidth,
           logoHeight: current.logoHeight,
           logoHasTransparency: current.logoHasTransparency ?? false,
@@ -181,15 +181,22 @@ export default function SettingsScreen() {
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
     const mime = asset.mimeType?.toLowerCase();
-    const fallbackMime = asset.fileName?.toLowerCase().endsWith(".webp")
+    const name = asset.fileName?.toLowerCase() ?? "";
+    const fallbackMime = name.endsWith(".webp")
       ? "image/webp"
-      : asset.fileName?.toLowerCase().endsWith(".png")
+      : name.endsWith(".png")
         ? "image/png"
-        : null;
+        : name.endsWith(".jpg") || name.endsWith(".jpeg")
+          ? "image/jpeg"
+          : null;
     const logoMime =
-      mime === "image/webp" || mime === "image/png" ? mime : fallbackMime;
+      mime === "image/webp" || mime === "image/png" || mime === "image/jpeg"
+        ? mime
+        : mime === "image/jpg"
+          ? "image/jpeg"
+          : fallbackMime;
     if (!logoMime) {
-      setError("Choose a PNG or WebP logo. JPEG logos are not supported.");
+      setError("Choose a PNG, JPEG or WebP logo.");
       return;
     }
     try {
@@ -205,7 +212,7 @@ export default function SettingsScreen() {
         logoHasTransparency: hasTransparency,
       });
     } catch {
-      setError("The logo could not be read. Choose another PNG or WebP file.");
+      setError("The logo could not be read. Choose another PNG, JPEG or WebP file.");
     }
   };
 

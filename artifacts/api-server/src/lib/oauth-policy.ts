@@ -1,4 +1,4 @@
-import type { AccessStatus, AppRole } from "@workspace/db";
+import type { AccessStatus, AppRole } from "./store";
 
 export type GoogleProfile = {
   email?: string;

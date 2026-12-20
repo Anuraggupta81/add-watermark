@@ -414,7 +414,7 @@ components:
         code:
           type: string
           minLength: 32
-          maxLength: 128
+          maxLength: 512
         verifier:
           type: string
           minLength: 43
@@ -533,7 +533,7 @@ components:
           type: string
         logoMime:
           type: string
-          enum: [image/png, image/webp]
+          enum: [image/png, image/jpeg, image/webp]
         logoWidth:
           type: integer
           minimum: 1

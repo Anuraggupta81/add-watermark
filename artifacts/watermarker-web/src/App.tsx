@@ -516,7 +516,7 @@ function SettingsPage() {
   const set = (key: keyof WatermarkSettingsInput, value: string | number | boolean) => setForm(current=>current?{...current,[key]:value}:current);
   const uploadLogo = async (file?: File) => {
     if(!file || !form) return;
-    if(!['image/png','image/webp'].includes(file.type)){setNoticeIsError(true);setNotice('Please choose a PNG or WebP logo.');return;}
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)){setNoticeIsError(true);setNotice('Please choose a PNG, JPEG or WebP logo.');return;}
     try {
       const dataUrl = await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file);});
       const image = new Image(); image.src=dataUrl;
@@ -542,7 +542,7 @@ function SettingsPage() {
     {query.isLoading&&!query.data||meQuery.isLoading?<LoadingPage title="Loading watermark settings"/>:query.isError&&!query.data?<QueryError onRetry={()=>void query.refetch()} text="Shared settings couldn’t be loaded. Reconnect and try again."/>:form&&<div className="settings-layout">
         {(!online||query.isError)&&<div className="warning-surface" role="status" aria-live="polite" style={{gridColumn:'1 / -1'}}><AlertTriangle size={16} aria-hidden="true"/><p>{online?'The server could not be reached. Showing cached settings in read-only mode.':'Offline: showing cached settings in read-only mode. Reconnect to save changes.'}</p></div>}
       <section className="panel"><h2>Watermark controls</h2><p>Preview updates as you adjust the settings.</p>
-        <div className="field-stack" style={{marginTop:22}}><label className="field-label" htmlFor="logo-upload">Company logo</label><input id="logo-upload" type="file" accept="image/png,image/webp" className="input-field" disabled={!canEdit} onChange={e=>void uploadLogo(e.currentTarget.files?.[0])} data-testid="input-logo-upload"/><span className="inline-meta">PNG or WebP · transparent PNG recommended</span></div>
+        <div className="field-stack" style={{marginTop:22}}><label className="field-label" htmlFor="logo-upload">Company logo</label><input id="logo-upload" type="file" accept="image/png,image/jpeg,image/webp" className="input-field" disabled={!canEdit} onChange={e=>void uploadLogo(e.currentTarget.files?.[0])} data-testid="input-logo-upload"/><span className="inline-meta">PNG, JPEG or WebP · transparent PNG recommended</span></div>
         <SliderControl label="Opacity" min={5} max={80} step={1} value={form.opacity} suffix="%" disabled={!canEdit} onChange={v=>set('opacity',v)}/>
         <SliderControl label="Logo size" min={5} max={50} step={1} value={form.sizePct} suffix="%" disabled={!canEdit} onChange={v=>set('sizePct',v)}/>
         <SliderControl label="Tile spacing" min={0.25} max={3} step={0.05} value={form.spacing} suffix="×" disabled={!canEdit} onChange={v=>set('spacing',v)}/>
@@ -555,7 +555,7 @@ function SettingsPage() {
   </Page>;
 }
 function toSettingsInput(s: WatermarkSettings): WatermarkSettingsInput {
-  return {logoBase64:s.logoBase64??'',logoMime:(s.logoMime==='image/webp'?'image/webp':'image/png'),logoWidth:s.logoWidth??1,logoHeight:s.logoHeight??1,logoHasTransparency:s.logoHasTransparency??false,opacity:s.opacity,sizePct:s.sizePct,spacing:s.spacing,angleDeg:s.angleDeg};
+  return {logoBase64:s.logoBase64??'',logoMime:(s.logoMime==='image/webp'||s.logoMime==='image/jpeg'?s.logoMime:'image/png') as WatermarkSettingsInput['logoMime'],logoWidth:s.logoWidth??1,logoHeight:s.logoHeight??1,logoHasTransparency:s.logoHasTransparency??false,opacity:s.opacity,sizePct:s.sizePct,spacing:s.spacing,angleDeg:s.angleDeg};
 }
 function base64ToBlob(value:string,mime:string):Blob {
   const binary=atob(value);
@@ -1514,7 +1514,7 @@ function OAuthCallback() {
   useEffect(()=>{headingRef.current?.focus({preventScroll:true});},[failure]);
   useEffect(()=>{
     const result=initial.current!;
-    window.history.replaceState({},document.title,'/web-auth/callback');
+    window.history.replaceState({},document.title,window.location.pathname);
     if(result.error){
       const messages:Record<string,string>={
         access_denied:'Google sign-in was cancelled. You can return and try again.',
@@ -1537,7 +1537,14 @@ function OAuthCallback() {
     if(!result.code){setFailure('The sign-in code is missing or has expired. Please start again.');return;}
     if(!verifier){setFailure('This sign-in session could not be verified. Please start again.');return;}
     setStarted(true);
-    exchange.mutate({data:{code:result.code,verifier}},{onSuccess:(session)=>{queryClient.clear();removeCachedAccountData();sessionStorage.setItem(SESSION_KEY,JSON.stringify(session));markServerContact();setLocation('/');},onError:()=>setFailure('That sign-in code may have expired. Please return to the sign-in page and try again.')});
+    const finish=(loginCode:string)=>exchange.mutate({data:{code:loginCode,verifier}},{onSuccess:(session)=>{queryClient.clear();removeCachedAccountData();sessionStorage.setItem(SESSION_KEY,JSON.stringify(session));markServerContact();setLocation('/');},onError:()=>setFailure('That sign-in code may have expired. Please return to the sign-in page and try again.')});
+    if(!result.state){finish(result.code);return;}
+    // Google returned its own authorization code to this page. The API checks
+    // it against the stored PKCE/nonce values and returns an app login code.
+    fetch('/auth/google/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:result.code,state:result.state})})
+      .then(async(response)=>{if(!response.ok)throw new Error('Google sign-in could not be completed.');return response.json() as Promise<{code:string}>;})
+      .then((body)=>finish(body.code))
+      .catch(()=>setFailure('Google sign-in could not be completed. Please return to sign in and try again.'));
   },[]);
   return <main className="content" style={{maxWidth:600,paddingTop:'14vh'}}><Brand/><section className="panel" style={{marginTop:40,textAlign:'center',padding:'40px 28px'}}>{failure?<><div style={{margin:'0 auto 15px',width:48,height:48,borderRadius:15,background:'hsl(var(--error-background))',display:'grid',placeItems:'center',color:'hsl(var(--destructive))'}}><AlertTriangle size={22} aria-hidden="true"/></div><h1 ref={headingRef} tabIndex={-1} className="auth-heading" style={{fontSize:27}}>Sign-in needs a fresh start</h1><div className="error-surface" role="alert" style={{marginTop:14,textAlign:'left'}}><AlertTriangle size={16} aria-hidden="true"/><p>{failure}</p></div><div style={{display:'flex',justifyContent:'center',gap:10,marginTop:20}}><Link className="primary-btn" href="/" data-testid="link-callback-retry">Return to sign in</Link><button className="secondary-btn" onClick={()=>setLocation('/')} type="button" data-testid="button-callback-cancel">Cancel</button></div></>:<><div className="skeleton" style={{width:46,height:46,borderRadius:16,margin:'0 auto 16px'}}/><h1 ref={headingRef} tabIndex={-1} className="auth-heading" style={{fontSize:27}}>Finishing secure sign-in</h1><p aria-live="polite">{started?'Verifying your one-time login code…':'Preparing your secure session…'}</p></>}</section></main>;
 }
@@ -1570,6 +1577,7 @@ function FocusOnNavigation() {
 function Router() {
   return <ErrorBoundary><FocusOnNavigation/><Switch>
     <Route path="/" component={AuthGate}/>
+    <Route path="/callback" component={OAuthCallback}/>
     <Route path="/web-auth/callback" component={OAuthCallback}/>
     <Route path="/access/pending">{()=><AccessState kind="pending" reason={null}/>}</Route>
     <Route path="/access/denied">{()=><AccessState kind="denied" reason={null}/>}</Route>
