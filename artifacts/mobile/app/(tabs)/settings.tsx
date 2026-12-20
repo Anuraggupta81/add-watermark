@@ -181,22 +181,15 @@ export default function SettingsScreen() {
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
     const mime = asset.mimeType?.toLowerCase();
-    const name = asset.fileName?.toLowerCase() ?? "";
-    const fallbackMime = name.endsWith(".webp")
+    const fallbackMime = asset.fileName?.toLowerCase().endsWith(".webp")
       ? "image/webp"
-      : name.endsWith(".png")
+      : asset.fileName?.toLowerCase().endsWith(".png")
         ? "image/png"
-        : name.endsWith(".jpg") || name.endsWith(".jpeg")
-          ? "image/jpeg"
-          : null;
+        : null;
     const logoMime =
-      mime === "image/webp" || mime === "image/png" || mime === "image/jpeg"
-        ? mime
-        : mime === "image/jpg"
-          ? "image/jpeg"
-          : fallbackMime;
+      mime === "image/webp" || mime === "image/png" ? mime : fallbackMime;
     if (!logoMime) {
-      setError("Choose a PNG, JPEG or WebP logo.");
+      setError("Choose a PNG or WebP logo. JPEG logos are not supported.");
       return;
     }
     try {
@@ -212,7 +205,7 @@ export default function SettingsScreen() {
         logoHasTransparency: hasTransparency,
       });
     } catch {
-      setError("The logo could not be read. Choose another PNG, JPEG or WebP file.");
+      setError("The logo could not be read. Choose another PNG or WebP file.");
     }
   };
 
