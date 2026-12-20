@@ -4,6 +4,7 @@ import {
   type BatchItem,
 } from "@workspace/api-zod";
 import { canViewBatch } from "../../server/access";
+import { storageConfigured } from "../../server/d1";
 import { requireSession } from "../../server/auth";
 import { readConfig } from "../../server/config";
 import { apiError, handle, readJson } from "../../server/http";
@@ -48,6 +49,7 @@ export function GET(request: Request) {
     const session = await requireSession(request, requiredSecret(), "approved");
     if (session instanceof Response) return session;
     const { user } = session;
+    if (!storageConfigured()) return Response.json([]);
 
     const visible = (await listBatches(user.role === "admin" ? undefined : user.id))
       .filter((row) => canViewBatch(user.role, user.id, row.userId));
@@ -69,6 +71,9 @@ export function POST(request: Request) {
     const session = await requireSession(request, requiredSecret(), "approved");
     if (session instanceof Response) return session;
     const { user } = session;
+    if (!storageConfigured()) {
+      return apiError(503, "Batch history needs storage, which is not configured.", "STORAGE_NOT_CONFIGURED");
+    }
 
     const input = CreateBatchBody.parse(await readJson(request));
     const saved = input.items.filter((item) => item.status === "saved").length;

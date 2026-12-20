@@ -1,12 +1,7 @@
 export type AppRole = "admin" | "staff";
 export type AccessStatus = "pending" | "approved" | "denied" | "removed";
-export type AccessAuditAction =
-  | "approve"
-  | "deny"
-  | "remove"
-  | "make_admin"
-  | "remove_admin";
 
+// A signed-in user, reconstructed from the session token. Users are not stored.
 export type AllowedUser = {
   id: number;
   email: string;
@@ -14,27 +9,7 @@ export type AllowedUser = {
   role: AppRole;
   active: boolean;
   status: AccessStatus;
-  requestedAt: Date;
-  decidedAt: Date | null;
-  decidedBy: number | null;
   decisionReason: string | null;
-  createdAt: Date;
-};
-
-export type OAuthTransactionRecord = {
-  stateHash: string;
-  clientType: "mobile" | "web";
-  appChallenge: string;
-  googleNonceHash: string;
-  googleCodeVerifier: string;
-  expiresAt: Date;
-};
-
-export type LoginCodeRecord = {
-  codeHash: string;
-  userId: number;
-  challenge: string;
-  expiresAt: Date;
 };
 
 export type WatermarkSettingsRecord = {

@@ -1,5 +1,6 @@
 import { UpdateSettingsBody, type WatermarkSettings } from "@workspace/api-zod";
 import { canEditSettings } from "../../server/access";
+import { storageConfigured } from "../../server/d1";
 import { requireSession } from "../../server/auth";
 import { readConfig } from "../../server/config";
 import { apiError, handle, readJson } from "../../server/http";
@@ -35,7 +36,7 @@ export function GET(request: Request) {
   return handle(async () => {
     const session = await requireSession(request, requiredSecret(), "approved");
     if (session instanceof Response) return session;
-    return Response.json(toSettings(await getWatermarkSettings()));
+    return Response.json(toSettings(storageConfigured() ? await getWatermarkSettings() : null));
   });
 }
 
@@ -44,6 +45,9 @@ export function PUT(request: Request) {
     const session = await requireSession(request, requiredSecret(), "approved");
     if (session instanceof Response) return session;
     const { user } = session;
+    if (!storageConfigured()) {
+      return apiError(503, "Logo settings need storage, which is not configured.", "STORAGE_NOT_CONFIGURED");
+    }
     if (!canEditSettings(user.role)) {
       return apiError(
         403,

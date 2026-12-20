@@ -1,13 +1,14 @@
-import { ExchangeOAuthLoginCodeBody, type AppUser } from "@workspace/api-zod";
-import { toAppUser } from "../../server/users";
+import { ExchangeOAuthLoginCodeBody } from "@workspace/api-zod";
 import { readConfig, SIGN_IN_SETUP_MESSAGE } from "../../server/config";
-import { redeemLoginCode, LoginCodeError } from "../../server/login-codes";
+import { constantTimeEqual, sha256Base64Url } from "../../server/crypto";
 import { apiError, handle, readJson } from "../../server/http";
+import { openLoginCode } from "../../server/oauth-flow";
 import { issueSession } from "../../server/session";
-import { consumeLoginCode, findLoginCode, findUserById } from "../../server/store";
+import { toAppUser, userIdFor } from "../../server/users";
+import type { AllowedUser } from "../../server/types";
 
-
-// Exchanges a one-time app login code (plus PKCE verifier) for a session.
+// Exchanges an app login code plus the PKCE verifier for a session. Login codes
+// are valid for 60 seconds; without storage they cannot be single-use.
 export function POST(request: Request) {
   return handle(async () => {
     const config = readConfig();
@@ -20,27 +21,32 @@ export function POST(request: Request) {
       return apiError(400, "The sign-in request is invalid. Start again.", "AUTH_INVALID");
     }
 
-    try {
-      const userId = await redeemLoginCode(parsed.data.code, parsed.data.verifier, {
-        findByHash: findLoginCode,
-        consumeIfValid: consumeLoginCode,
-      });
-      const user = await findUserById(userId);
-      if (!user || !user.active || user.status === "removed") {
-        return apiError(
-          401,
-          "Access to this account was removed. Sign in again.",
-          "SESSION_REVOKED",
-        );
-      }
-      const session = await issueSession(user, config.sessionSecret);
-      return Response.json({ ...session, user: toAppUser(user) });
-    } catch (error) {
-      if (error instanceof LoginCodeError) {
-        const status = error.code === "PKCE_MISMATCH" ? 400 : 410;
-        return apiError(status, error.message, error.code);
-      }
-      throw error;
+    const payload = await openLoginCode(parsed.data.code, config.sessionSecret);
+    if (!payload || payload.e <= Date.now()) {
+      return apiError(
+        410,
+        "The sign-in code is invalid, expired, or already used.",
+        "LOGIN_CODE_EXPIRED",
+      );
     }
+    const verifierMatches = constantTimeEqual(
+      payload.ch,
+      await sha256Base64Url(parsed.data.verifier),
+    );
+    if (!verifierMatches) {
+      return apiError(400, "The sign-in verifier did not match.", "PKCE_MISMATCH");
+    }
+
+    const user: AllowedUser = {
+      id: await userIdFor(payload.u),
+      email: payload.u,
+      displayName: payload.n,
+      role: payload.a === 1 ? "admin" : "staff",
+      active: true,
+      status: "approved",
+      decisionReason: null,
+    };
+    const session = await issueSession(user, config.sessionSecret);
+    return Response.json({ ...session, user: toAppUser(user) });
   });
 }

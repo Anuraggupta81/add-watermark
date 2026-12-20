@@ -12,6 +12,8 @@ const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export type SessionClaims = {
   sub: number;
+  email: string;
+  name: string;
   iat: number;
   exp: number;
   scope: SessionScope;
@@ -26,6 +28,8 @@ export async function issueSession(
   const now = Math.floor(Date.now() / 1000);
   const claims: SessionClaims = {
     sub: user.id,
+    email: user.email,
+    name: user.displayName,
     iat: now,
     exp: now + SESSION_TTL_SECONDS,
     scope: user.status === "approved" ? "full" : "limited",
@@ -52,11 +56,11 @@ export async function verifySession(
   if (!constantTimeEqual(expected, suppliedSignature)) return null;
 
   try {
-    const claims = JSON.parse(stringFromBase64Url(payload)) as Partial<
-      SessionClaims
-    >;
+    const claims = JSON.parse(stringFromBase64Url(payload)) as Partial<SessionClaims>;
     if (
       typeof claims.sub !== "number" ||
+      typeof claims.email !== "string" ||
+      typeof claims.name !== "string" ||
       typeof claims.exp !== "number" ||
       typeof claims.iat !== "number" ||
       (claims.scope !== "full" && claims.scope !== "limited") ||
@@ -73,4 +77,16 @@ export async function verifySession(
   } catch {
     return null;
   }
+}
+
+export function userFromClaims(claims: SessionClaims): AllowedUser {
+  return {
+    id: claims.sub,
+    email: claims.email,
+    displayName: claims.name,
+    role: claims.role,
+    active: true,
+    status: claims.status,
+    decisionReason: null,
+  };
 }

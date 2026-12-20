@@ -10,45 +10,6 @@ type D1Response = {
 };
 
 const SCHEMA: string[] = [
-  `CREATE TABLE IF NOT EXISTS allowed_users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT NOT NULL UNIQUE,
-    display_name TEXT NOT NULL,
-    role TEXT NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1,
-    status TEXT NOT NULL DEFAULT 'approved',
-    requested_at INTEGER NOT NULL,
-    decided_at INTEGER,
-    decided_by INTEGER,
-    decision_reason TEXT,
-    created_at INTEGER NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS access_audit (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    actor_user_id INTEGER NOT NULL,
-    target_user_id INTEGER NOT NULL,
-    action TEXT NOT NULL,
-    reason TEXT,
-    created_at INTEGER NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS oauth_transactions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    state_hash TEXT NOT NULL UNIQUE,
-    client_type TEXT NOT NULL,
-    app_challenge TEXT NOT NULL,
-    google_nonce_hash TEXT NOT NULL,
-    google_code_verifier TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    created_at INTEGER NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS login_codes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code_hash TEXT NOT NULL UNIQUE,
-    user_id INTEGER NOT NULL,
-    challenge TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    created_at INTEGER NOT NULL
-  )`,
   `CREATE TABLE IF NOT EXISTS watermark_settings (
     id INTEGER PRIMARY KEY,
     logo_base64 TEXT,
@@ -84,6 +45,13 @@ const SCHEMA: string[] = [
     error_message TEXT
   )`,
 ];
+
+// True when the D1 database is configured, so storage-backed routes can run.
+export function storageConfigured(): boolean {
+  return ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_D1_DATABASE_ID", "CLOUDFLARE_API_TOKEN"].every(
+    (name) => !!process.env[name]?.trim(),
+  );
+}
 
 let schemaReady: Promise<void> | null = null;
 

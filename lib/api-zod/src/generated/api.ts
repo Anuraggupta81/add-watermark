@@ -60,7 +60,7 @@ export const GetAuthConfigResponse = zod.object({
  * @summary Exchange a one-time login code for an app session
  */
 export const exchangeOAuthLoginCodeBodyCodeMin = 32;
-export const exchangeOAuthLoginCodeBodyCodeMax = 128;
+export const exchangeOAuthLoginCodeBodyCodeMax = 512;
 
 export const exchangeOAuthLoginCodeBodyVerifierMin = 43;
 export const exchangeOAuthLoginCodeBodyVerifierMax = 128;

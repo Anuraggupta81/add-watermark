@@ -1,44 +1,31 @@
 import { readConfig, SIGN_IN_SETUP_MESSAGE } from "../../../server/config";
-import { sha256Hex } from "../../../server/crypto";
 import { apiError, handle, readJson } from "../../../server/http";
-import { issueLoginCodeFromGoogle } from "../../../server/oauth-flow";
+import { issueLoginCodeFromGoogle, openOAuthState } from "../../../server/oauth-flow";
 import { AccountAccessRemoved, GoogleIdentityRejected } from "../../../server/oauth-policy";
-import { consumeOAuthTransaction } from "../../../server/store";
 
-const STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-
-// Web sign-in: the web app posts Google's code and state here after Google
-// redirects to the web /callback route. Returns a one-time app login code.
+// Web sign-in: the web app posts Google's code and our encrypted state here after
+// Google redirects to the web /callback route. Returns an app login code.
 export function POST(request: Request) {
   return handle(async () => {
     const config = readConfig();
-    if (!config.configured || !config.clientId || !config.clientSecret || !config.webCallbackUri) {
+    if (!config.configured || !config.webCallbackUri || !config.sessionSecret) {
       return apiError(503, SIGN_IN_SETUP_MESSAGE, "AUTH_NOT_CONFIGURED");
     }
 
     const body = (await readJson(request)) as { code?: unknown; state?: unknown } | undefined;
     const googleCode = typeof body?.code === "string" ? body.code : "";
     const state = typeof body?.state === "string" ? body.state : "";
-    if (!googleCode || googleCode.length > 2048 || !STATE_PATTERN.test(state)) {
+    if (!googleCode || googleCode.length > 2048 || !state) {
       return apiError(400, "The sign-in request is invalid. Start again.", "AUTH_INVALID");
     }
 
-    const transaction = await consumeOAuthTransaction(await sha256Hex(state));
-    if (
-      !transaction ||
-      transaction.clientType !== "web" ||
-      transaction.expiresAt.getTime() <= Date.now()
-    ) {
+    const opened = await openOAuthState(state, config.sessionSecret);
+    if (!opened || opened.c !== "web") {
       return apiError(410, "This sign-in request expired. Start again.", "SIGN_IN_EXPIRED");
     }
 
     try {
-      const code = await issueLoginCodeFromGoogle(
-        googleCode,
-        transaction,
-        config.webCallbackUri,
-        config,
-      );
+      const code = await issueLoginCodeFromGoogle(googleCode, opened, config.webCallbackUri, config);
       return Response.json({ code });
     } catch (error) {
       if (error instanceof GoogleIdentityRejected) {
