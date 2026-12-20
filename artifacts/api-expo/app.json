@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Photo Watermarker API",
+    "slug": "photo-watermarker-api",
+    "version": "1.0.0",
+    "scheme": "photowatermarker-api",
+    "web": {
+      "bundler": "metro",
+      "output": "server"
+    },
+    "plugins": ["expo-router"]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@workspace/api-expo",
+  "version": "0.0.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "dev": "expo start --web",
+    "serve": "expo export -p web && expo serve",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-strip-types --test server/*.test.mjs"
+  },
+  "dependencies": {
+    "@workspace/api-zod": "workspace:*",
+    "expo": "~58.0.16",
+    "expo-router": "~58.0.24",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.0",
+    "react-native-web": "~0.21.4",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3",
+    "@types/node": "catalog:"
+  }
+}
