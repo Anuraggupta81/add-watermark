@@ -1,10 +1,14 @@
-// Stateless Google sign-in. The OAuth state and the app login code are encrypted
-// values (see seal.ts), so no database is needed for sign-in.
+// Google sign-in. The OAuth state and the app login code are encrypted values
+// (see seal.ts). Accounts are stored in Supabase: a new non-admin account starts
+// as a pending request; configured admins are approved on sign-in.
 import type { ApiConfig } from "./config";
 import { constantTimeEqual } from "./crypto";
 import { exchangeGoogleCode, readIdTokenClaims } from "./google";
+import { normalizeAdminEmails, verifyGoogleProfile, GoogleIdentityRejected, AccountAccessRemoved } from "./oauth-policy";
 import { seal, unseal } from "./seal";
-import { normalizeAdminEmails, verifyGoogleProfile } from "./oauth-policy";
+import { createUser, findUserByEmail, updateUser } from "./store";
+import type { AllowedUser } from "./types";
+
 
 export const GOOGLE_TRANSACTION_TTL_MS = 5 * 60 * 1000;
 export const LOGIN_CODE_TTL_MS = 60 * 1000;
@@ -21,8 +25,6 @@ export type OAuthState = {
 // Carried in the app login code handed back to the client.
 export type LoginCodePayload = {
   u: string; // email
-  n: string; // display name
-  a: 0 | 1; // 1 = configured admin
   ch: string; // app PKCE challenge
   e: number; // expiry, epoch ms
 };
@@ -31,18 +33,37 @@ export function sealOAuthState(state: OAuthState, secret: string): Promise<strin
   return seal(state, secret);
 }
 
-export async function openOAuthState(
-  value: string,
-  secret: string,
-): Promise<OAuthState | null> {
+export async function openOAuthState(value: string, secret: string): Promise<OAuthState | null> {
   const state = await unseal<OAuthState>(value, secret);
   if (!state || state.e <= Date.now()) return null;
   if (state.c !== "mobile" && state.c !== "web") return null;
   return state;
 }
 
-// Exchanges Google's code, checks the ID token and nonce, approves any verified
-// Google account (staff), makes ADMIN_EMAILS admins, and returns an app login code.
+// Find or create the account for a verified Google identity.
+async function ensureAccount(email: string, displayName: string, isAdmin: boolean): Promise<AllowedUser> {
+  const existing = await findUserByEmail(email);
+  if (isAdmin) {
+    if (existing) {
+      const updated = await updateUser(existing.id, {
+        displayName,
+        role: "admin",
+        active: true,
+        status: "approved",
+        decidedAt: new Date().toISOString(),
+        decisionReason: null,
+      });
+      if (updated) return updated;
+    }
+    return createUser({ email, displayName, role: "admin", status: "approved" });
+  }
+  if (existing) return existing;
+  return createUser({ email, displayName, role: "staff", status: "pending" });
+}
+
+// Exchanges Google's code, checks the ID token and nonce, makes sure the account
+// exists, and returns an app login code. Throws GoogleIdentityRejected (not
+// allowed or denied) or AccountAccessRemoved (removed account).
 export async function issueLoginCodeFromGoogle(
   googleCode: string,
   state: OAuthState,
@@ -65,30 +86,23 @@ export async function issueLoginCodeFromGoogle(
   }
 
   const identity = verifyGoogleProfile(
-    {
-      email: claims.email,
-      email_verified: claims.email_verified,
-      hd: claims.hd,
-      name: claims.name,
-    },
+    { email: claims.email, email_verified: claims.email_verified, hd: claims.hd, name: claims.name },
     config.companyDomain,
   );
   const isAdmin = normalizeAdminEmails(config.adminEmails).has(identity.email);
+  const account = await ensureAccount(identity.email, identity.displayName, isAdmin);
+  if (!account.active || account.status === "removed") throw new AccountAccessRemoved();
+  if (account.status === "denied") throw new GoogleIdentityRejected();
 
   const payload: LoginCodePayload = {
     u: identity.email,
-    n: identity.displayName,
-    a: isAdmin ? 1 : 0,
     ch: state.ch,
     e: Date.now() + LOGIN_CODE_TTL_MS,
   };
   return seal(payload, config.sessionSecret);
 }
 
-export async function openLoginCode(
-  value: string,
-  secret: string,
-): Promise<LoginCodePayload | null> {
+export async function openLoginCode(value: string, secret: string): Promise<LoginCodePayload | null> {
   const payload = await unseal<LoginCodePayload>(value, secret);
   if (!payload || typeof payload.e !== "number") return null;
   return payload;

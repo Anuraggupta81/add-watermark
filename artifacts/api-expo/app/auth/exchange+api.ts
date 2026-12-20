@@ -4,8 +4,8 @@ import { constantTimeEqual, sha256Base64Url } from "../../server/crypto";
 import { apiError, handle, readJson } from "../../server/http";
 import { openLoginCode } from "../../server/oauth-flow";
 import { issueSession } from "../../server/session";
-import { toAppUser, userIdFor } from "../../server/users";
-import type { AllowedUser } from "../../server/types";
+import { toAppUser } from "../../server/users";
+import { findUserByEmail } from "../../server/store";
 
 // Exchanges an app login code plus the PKCE verifier for a session. Login codes
 // are valid for 60 seconds; without storage they cannot be single-use.
@@ -37,15 +37,10 @@ export function POST(request: Request) {
       return apiError(400, "The sign-in verifier did not match.", "PKCE_MISMATCH");
     }
 
-    const user: AllowedUser = {
-      id: await userIdFor(payload.u),
-      email: payload.u,
-      displayName: payload.n,
-      role: payload.a === 1 ? "admin" : "staff",
-      active: true,
-      status: "approved",
-      decisionReason: null,
-    };
+    const user = await findUserByEmail(payload.u);
+    if (!user || !user.active || user.status === "removed") {
+      return apiError(401, "Access to this account was removed. Sign in again.", "SESSION_REVOKED");
+    }
     const session = await issueSession(user, config.sessionSecret);
     return Response.json({ ...session, user: toAppUser(user) });
   });

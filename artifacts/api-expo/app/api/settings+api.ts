@@ -1,13 +1,10 @@
 import { UpdateSettingsBody, type WatermarkSettings } from "@workspace/api-zod";
 import { canEditSettings } from "../../server/access";
-import { storageConfigured } from "../../server/d1";
 import { requireSession } from "../../server/auth";
 import { readConfig } from "../../server/config";
-import { apiError, handle, readJson } from "../../server/http";
-import {
-  getWatermarkSettings,
-  saveWatermarkSettings,
-} from "../../server/store";
+import { ApiError, apiError, handle, readJson } from "../../server/http";
+import { getWatermarkSettings, saveWatermarkSettings } from "../../server/store";
+import { storageConfigured } from "../../server/supabase";
 import type { WatermarkSettingsRecord } from "../../server/types";
 
 function toSettings(row: WatermarkSettingsRecord | null): WatermarkSettings {
@@ -36,6 +33,7 @@ export function GET(request: Request) {
   return handle(async () => {
     const session = await requireSession(request, requiredSecret(), "approved");
     if (session instanceof Response) return session;
+    // Without storage configured, the defaults are shown.
     return Response.json(toSettings(storageConfigured() ? await getWatermarkSettings() : null));
   });
 }
@@ -45,33 +43,20 @@ export function PUT(request: Request) {
     const session = await requireSession(request, requiredSecret(), "approved");
     if (session instanceof Response) return session;
     const { user } = session;
-    if (!storageConfigured()) {
-      return apiError(503, "Logo settings need storage, which is not configured.", "STORAGE_NOT_CONFIGURED");
-    }
     if (!canEditSettings(user.role)) {
-      return apiError(
-        403,
-        "Only admins can change logo and watermark settings.",
-        "ADMIN_REQUIRED",
-      );
+      return apiError(403, "Only admins can change logo and watermark settings.", "ADMIN_REQUIRED");
+    }
+    if (!storageConfigured()) {
+      throw new ApiError(503, "STORAGE_NOT_CONFIGURED", "Logo settings need storage, which is not configured.");
     }
 
     const input = UpdateSettingsBody.parse(await readJson(request));
-    const tooLarge = apiError(
-      400,
-      "Choose a PNG or WebP logo under 5 MB.",
-      "LOGO_TOO_LARGE",
-    );
-    if (
-      input.logoBase64.length > 7_000_000 ||
-      !/^[A-Za-z0-9+/]+={0,2}$/.test(input.logoBase64)
-    ) {
+    const tooLarge = apiError(400, "Choose a PNG, JPEG or WebP logo under 5 MB.", "LOGO_TOO_LARGE");
+    if (input.logoBase64.length > 7_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(input.logoBase64)) {
       return tooLarge;
     }
     const decodedLength = Math.floor((input.logoBase64.length * 3) / 4);
-    if (decodedLength === 0 || decodedLength > 5 * 1024 * 1024) {
-      return tooLarge;
-    }
+    if (decodedLength === 0 || decodedLength > 5 * 1024 * 1024) return tooLarge;
 
     const previous = await getWatermarkSettings();
     const saved = await saveWatermarkSettings({

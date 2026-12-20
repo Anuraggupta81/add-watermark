@@ -78,15 +78,3 @@ export async function verifySession(
     return null;
   }
 }
-
-export function userFromClaims(claims: SessionClaims): AllowedUser {
-  return {
-    id: claims.sub,
-    email: claims.email,
-    displayName: claims.name,
-    role: claims.role,
-    active: true,
-    status: claims.status,
-    decisionReason: null,
-  };
-}

@@ -1,7 +1,7 @@
 export type AppRole = "admin" | "staff";
 export type AccessStatus = "pending" | "approved" | "denied" | "removed";
 
-// A signed-in user, reconstructed from the session token. Users are not stored.
+// An account, as stored in Supabase (allowed_users).
 export type AllowedUser = {
   id: number;
   email: string;
@@ -10,6 +10,8 @@ export type AllowedUser = {
   active: boolean;
   status: AccessStatus;
   decisionReason: string | null;
+  requestedAt: string | null;
+  decidedAt: string | null;
 };
 
 export type WatermarkSettingsRecord = {
@@ -27,23 +29,4 @@ export type WatermarkSettingsRecord = {
   version: number;
 };
 
-export type BatchRecord = {
-  id: number;
-  userId: number;
-  startedAt: Date;
-  finishedAt: Date;
-  photoCount: number;
-  successCount: number;
-  failedCount: number;
-  folder: string;
-  settingsVersion: number;
-};
-
-export type BatchItemRecord = {
-  id: number;
-  batchId: number;
-  originalName: string;
-  outputName: string;
-  status: "saved" | "failed";
-  errorMessage: string | null;
-};
+export type AccessAuditAction = "approve" | "deny" | "remove" | "make_admin" | "remove_admin";

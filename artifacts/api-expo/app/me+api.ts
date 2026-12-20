@@ -4,7 +4,9 @@ import { readConfig } from "../server/config";
 
 export function GET(request: Request) {
   return handle(async () => {
-    const session = await requireSession(request, requiredSecret(), "me");
+    const secret = readConfig().sessionSecret;
+    if (!secret) throw new Error("SESSION_SECRET must be configured.");
+    const session = await requireSession(request, secret, "me");
     if (session instanceof Response) return session;
     const { user } = session;
     return Response.json({
@@ -15,10 +17,4 @@ export function GET(request: Request) {
       reason: user.decisionReason,
     });
   });
-}
-
-function requiredSecret(): string {
-  const secret = readConfig().sessionSecret;
-  if (!secret) throw new Error("SESSION_SECRET must be configured.");
-  return secret;
 }
