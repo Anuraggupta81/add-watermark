@@ -516,7 +516,7 @@ function SettingsPage() {
   const set = (key: keyof WatermarkSettingsInput, value: string | number | boolean) => setForm(current=>current?{...current,[key]:value}:current);
   const uploadLogo = async (file?: File) => {
     if(!file || !form) return;
-    if(!['image/png','image/webp'].includes(file.type)){setNoticeIsError(true);setNotice('Please choose a PNG or WebP logo.');return;}
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)){setNoticeIsError(true);setNotice('Please choose a PNG, JPEG or WebP logo.');return;}
     try {
       const dataUrl = await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file);});
       const image = new Image(); image.src=dataUrl;
@@ -542,7 +542,7 @@ function SettingsPage() {
     {query.isLoading&&!query.data||meQuery.isLoading?<LoadingPage title="Loading watermark settings"/>:query.isError&&!query.data?<QueryError onRetry={()=>void query.refetch()} text="Shared settings couldn’t be loaded. Reconnect and try again."/>:form&&<div className="settings-layout">
         {(!online||query.isError)&&<div className="warning-surface" role="status" aria-live="polite" style={{gridColumn:'1 / -1'}}><AlertTriangle size={16} aria-hidden="true"/><p>{online?'The server could not be reached. Showing cached settings in read-only mode.':'Offline: showing cached settings in read-only mode. Reconnect to save changes.'}</p></div>}
       <section className="panel"><h2>Watermark controls</h2><p>Preview updates as you adjust the settings.</p>
-        <div className="field-stack" style={{marginTop:22}}><label className="field-label" htmlFor="logo-upload">Company logo</label><input id="logo-upload" type="file" accept="image/png,image/webp" className="input-field" disabled={!canEdit} onChange={e=>void uploadLogo(e.currentTarget.files?.[0])} data-testid="input-logo-upload"/><span className="inline-meta">PNG or WebP · transparent PNG recommended</span></div>
+        <div className="field-stack" style={{marginTop:22}}><label className="field-label" htmlFor="logo-upload">Company logo</label><input id="logo-upload" type="file" accept="image/png,image/jpeg,image/webp" className="input-field" disabled={!canEdit} onChange={e=>void uploadLogo(e.currentTarget.files?.[0])} data-testid="input-logo-upload"/><span className="inline-meta">PNG, JPEG or WebP · transparent PNG recommended</span></div>
         <SliderControl label="Opacity" min={5} max={80} step={1} value={form.opacity} suffix="%" disabled={!canEdit} onChange={v=>set('opacity',v)}/>
         <SliderControl label="Logo size" min={5} max={50} step={1} value={form.sizePct} suffix="%" disabled={!canEdit} onChange={v=>set('sizePct',v)}/>
         <SliderControl label="Tile spacing" min={0.25} max={3} step={0.05} value={form.spacing} suffix="×" disabled={!canEdit} onChange={v=>set('spacing',v)}/>
@@ -555,7 +555,7 @@ function SettingsPage() {
   </Page>;
 }
 function toSettingsInput(s: WatermarkSettings): WatermarkSettingsInput {
-  return {logoBase64:s.logoBase64??'',logoMime:(s.logoMime==='image/webp'?'image/webp':'image/png'),logoWidth:s.logoWidth??1,logoHeight:s.logoHeight??1,logoHasTransparency:s.logoHasTransparency??false,opacity:s.opacity,sizePct:s.sizePct,spacing:s.spacing,angleDeg:s.angleDeg};
+  return {logoBase64:s.logoBase64??'',logoMime:(s.logoMime==='image/webp'||s.logoMime==='image/jpeg'?s.logoMime:'image/png') as WatermarkSettingsInput['logoMime'],logoWidth:s.logoWidth??1,logoHeight:s.logoHeight??1,logoHasTransparency:s.logoHasTransparency??false,opacity:s.opacity,sizePct:s.sizePct,spacing:s.spacing,angleDeg:s.angleDeg};
 }
 function base64ToBlob(value:string,mime:string):Blob {
   const binary=atob(value);

@@ -287,7 +287,7 @@ export const updateSettingsBodyAngleDegMax = 90;
 
 export const UpdateSettingsBody = zod.object({
   "logoBase64": zod.string(),
-  "logoMime": zod.enum(['image/png', 'image/webp']),
+  "logoMime": zod.enum(['image/png', 'image/jpeg', 'image/webp']),
   "logoWidth": zod.int().min(updateSettingsBodyLogoWidthMin),
   "logoHeight": zod.int().min(updateSettingsBodyLogoHeightMin),
   "logoHasTransparency": zod.boolean(),

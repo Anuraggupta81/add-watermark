@@ -533,7 +533,7 @@ components:
           type: string
         logoMime:
           type: string
-          enum: [image/png, image/webp]
+          enum: [image/png, image/jpeg, image/webp]
         logoWidth:
           type: integer
           minimum: 1

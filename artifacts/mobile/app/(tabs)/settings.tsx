@@ -143,7 +143,7 @@ export default function SettingsScreen() {
     current.logoHeight
       ? {
           logoBase64: current.logoBase64,
-          logoMime: current.logoMime as "image/png" | "image/webp",
+          logoMime: current.logoMime as "image/png" | "image/jpeg" | "image/webp",
           logoWidth: current.logoWidth,
           logoHeight: current.logoHeight,
           logoHasTransparency: current.logoHasTransparency ?? false,
