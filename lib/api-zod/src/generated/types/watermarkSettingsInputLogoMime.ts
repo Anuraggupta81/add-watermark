@@ -10,6 +10,7 @@ export type WatermarkSettingsInputLogoMime = typeof WatermarkSettingsInputLogoMi
 
 
 export const WatermarkSettingsInputLogoMime = {
+  'image/jpeg': 'image/jpeg',
   'image/png': 'image/png',
   'image/webp': 'image/webp',
 } as const;

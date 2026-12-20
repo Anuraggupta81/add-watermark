@@ -12,12 +12,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { router } from "expo-router";
 import { Feather } from "@expo/vector-icons";
-import {
-  getGetBatchesQueryKey,
-  useCreateBatch,
-  useGetSettings,
-  type BatchInput,
-} from "@workspace/api-client-react";
+import { useGetSettings } from "@workspace/api-client-react";
 import {
   AppText,
   Card,
@@ -28,14 +23,12 @@ import {
 } from "@/components/AppUI";
 import { useColors } from "@/hooks/useColors";
 import {
-  queueBatch,
   saveLastBatch,
   type BatchResultItem,
   type LastBatchResult,
 } from "@/lib/batch-storage";
 import { getUniqueOutputName, picturesFolderPath } from "@/lib/file-names";
 import { renderWatermarkedPhoto } from "@/lib/watermark-renderer";
-import { useQueryClient } from "@tanstack/react-query";
 
 type ImageAsset = ImagePicker.ImagePickerAsset;
 
@@ -50,9 +43,7 @@ function isOutOfSpace(error: unknown): boolean {
 
 export default function ProcessScreen() {
   const colors = useColors();
-  const queryClient = useQueryClient();
   const settingsQuery = useGetSettings();
-  const createBatch = useCreateBatch();
   const [photos, setPhotos] = useState<ImageAsset[]>([]);
   const [progress, setProgress] = useState(0);
   const [currentName, setCurrentName] = useState("");
@@ -282,35 +273,7 @@ export default function ProcessScreen() {
     };
     await saveLastBatch(result);
 
-    const payload: BatchInput = {
-      startedAt: startedAt.toISOString(),
-      finishedAt: finishedAt.toISOString(),
-      photoCount: result.photoCount,
-      successCount: result.successCount,
-      failedCount: result.failedCount,
-      folder,
-      settingsVersion: settings.version,
-      items: items.map(
-        ({ originalName, outputName, status, errorMessage }) => ({
-          originalName,
-          outputName,
-          status,
-          errorMessage,
-        }),
-      ),
-    };
-
-    try {
-      await createBatch.mutateAsync({ data: payload });
-      await queryClient.invalidateQueries({
-        queryKey: getGetBatchesQueryKey(),
-      });
-    } catch (caught) {
-      if (!hasStatus(caught) || !caught.status || caught.status >= 500) {
-        await queueBatch(payload);
-      }
-    }
-
+    // Batch history stays on this phone only; it is not sent to the server.
     setRunning(false);
     router.replace("/done");
   };
@@ -403,7 +366,7 @@ export default function ProcessScreen() {
         <PrimaryButton
           label="Start watermarking"
           onPress={() => void startBatch()}
-          disabled={photos.length === 0 || createBatch.isPending}
+          disabled={photos.length === 0}
           testID="start-batch"
         />
       )}
