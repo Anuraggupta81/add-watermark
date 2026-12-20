@@ -1,14 +1,21 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Router, type Response } from "express";
-import { and, eq, gt, lt } from "drizzle-orm";
 import { CodeChallengeMethod, OAuth2Client } from "google-auth-library";
 import {
-  allowedUsers,
-  db,
-  loginCodes,
-  oauthTransactions,
+  deleteLoginCode,
+  deleteOAuthTransaction,
+  findUserByEmail,
+  findUserById,
+  getLoginCode,
+  getOAuthTransaction,
+  insertLoginCode,
+  insertOAuthTransaction,
+  insertUser,
+  purgeExpired,
+  updateUser,
   type AllowedUser,
-} from "@workspace/db";
+  type OAuthTransactionRecord,
+} from "../lib/store";
 import {
   BeginGoogleOAuthQueryParams,
   ExchangeOAuthLoginCodeBody,
@@ -88,12 +95,15 @@ function googleConfig() {
   const sessionSecret = process.env["SESSION_SECRET"]?.trim();
   const adminEmails = process.env["ADMIN_EMAILS"];
   const origin = publicApiOrigin();
+  const webCallbackUri = validWebCallbackUri(
+    process.env["WEB_OAUTH_CALLBACK_URI"],
+  );
   const configured =
     !!clientId &&
     !!clientSecret &&
     !!sessionSecret &&
     hasValidAdminEmails(adminEmails) &&
-    !!origin;
+    (!!webCallbackUri || !!origin);
 
   return {
     configured,
@@ -101,9 +111,28 @@ function googleConfig() {
     clientId,
     clientSecret,
     origin,
+    webCallbackUri,
     companyDomain: process.env["COMPANY_DOMAIN"],
     adminEmails,
   };
+}
+
+// Web sign-in: Google redirects the browser to this web app URL (for example
+// http://localhost:5173/callback in development).
+function validWebCallbackUri(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const isLocal =
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
+    if (parsed.protocol !== "https:" && !isLocal) return null;
+    if (parsed.username || parsed.password || parsed.hash) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
 }
 
 function callbackUri(origin: string): string {
@@ -149,98 +178,54 @@ function redirectToClient(
   res.redirect(302, target);
 }
 
+// Single-process store: the lookup and delete below run without awaiting in
+// between, so a transaction is consumed at most once.
 async function consumeOAuthTransaction(
   state: string,
 ): Promise<
-  | { kind: "valid"; record: typeof oauthTransactions.$inferSelect }
+  | { kind: "valid"; record: OAuthTransactionRecord }
   | { kind: "expired"; clientType: OAuthClientType }
   | { kind: "invalid" }
 > {
-  return db.transaction(async (tx) => {
-    const [record] = await tx
-      .select()
-      .from(oauthTransactions)
-      .where(eq(oauthTransactions.stateHash, hash(state)))
-      .for("update")
-      .limit(1);
-
-    if (!record) return { kind: "invalid" as const };
-    if (record.expiresAt.getTime() <= Date.now()) {
-      await tx
-        .delete(oauthTransactions)
-        .where(eq(oauthTransactions.id, record.id));
-      return { kind: "expired" as const, clientType: record.clientType };
-    }
-
-    const [consumed] = await tx
-      .delete(oauthTransactions)
-      .where(
-        and(
-          eq(oauthTransactions.id, record.id),
-          gt(oauthTransactions.expiresAt, new Date()),
-        ),
-      )
-      .returning();
-    return consumed
-      ? { kind: "valid" as const, record: consumed }
-      : { kind: "expired" as const, clientType: record.clientType };
-  });
+  const record = getOAuthTransaction(hash(state));
+  if (!record) return { kind: "invalid" as const };
+  deleteOAuthTransaction(record.stateHash);
+  if (record.expiresAt.getTime() <= Date.now()) {
+    return { kind: "expired" as const, clientType: record.clientType };
+  }
+  return { kind: "valid" as const, record };
 }
 
+// Any verified Google account is approved automatically with staff access.
+// Configured ADMIN_EMAILS are promoted to admin by resolveGoogleAccount.
 const accountRepository = {
   async findByEmail(email: string) {
-    const [user] = await db
-      .select()
-      .from(allowedUsers)
-      .where(eq(allowedUsers.email, email))
-      .limit(1);
-    return user ?? null;
+    return findUserByEmail(email);
   },
   async createPending(email: string, displayName: string) {
-    const [created] = await db
-      .insert(allowedUsers)
-      .values({
-        email,
-        displayName,
-        role: "staff",
-        active: true,
-        status: "pending",
-        requestedAt: new Date(),
-      })
-      .onConflictDoNothing()
-      .returning();
-    if (created) return created;
-    const [concurrent] = await db
-      .select()
-      .from(allowedUsers)
-      .where(eq(allowedUsers.email, email))
-      .limit(1);
-    return concurrent ?? null;
+    const existing = findUserByEmail(email);
+    if (existing) return existing;
+    return insertUser({
+      email,
+      displayName,
+      role: "staff",
+      active: true,
+      status: "approved",
+    });
   },
   async promoteAdmin(email: string, displayName: string) {
-    const [admin] = await db
-      .insert(allowedUsers)
-      .values({
-        email,
-        displayName,
-        role: "admin",
-        active: true,
-        status: "approved",
-      })
-      .onConflictDoUpdate({
-        target: allowedUsers.email,
-        set: {
-          displayName,
-          role: "admin",
-          active: true,
-          status: "approved",
-          decidedAt: null,
-          decidedBy: null,
-          decisionReason: null,
-        },
-      })
-      .returning();
-    return admin ?? null;
+    const patch = {
+      displayName,
+      role: "admin" as const,
+      active: true,
+      status: "approved" as const,
+      decidedAt: null,
+      decidedBy: null,
+      decisionReason: null,
+    };
+    const existing = findUserByEmail(email);
+    if (existing) return updateUser(existing.id, patch);
+    return insertUser({ email, ...patch });
   },
 };
 
@@ -263,22 +248,20 @@ router.get("/google", async (req, res) => {
   const { client: clientType, challenge } = params.data;
 
   const config = googleConfig();
-  if (
-    !config.configured ||
-    !config.clientId ||
-    !config.clientSecret ||
-    !config.origin
-  ) {
+  const redirectUri =
+    clientType === "web"
+      ? config.webCallbackUri
+      : config.origin
+        ? callbackUri(config.origin)
+        : null;
+  if (!config.configured || !config.clientId || !config.clientSecret || !redirectUri) {
     authError(res, 503, SIGN_IN_SETUP_MESSAGE, "AUTH_NOT_CONFIGURED");
     return;
   }
 
   try {
     const now = new Date();
-    await db
-      .delete(oauthTransactions)
-      .where(lt(oauthTransactions.expiresAt, now));
-    await db.delete(loginCodes).where(lt(loginCodes.expiresAt, now));
+    purgeExpired(now);
 
     const state = randomBytes(32).toString("base64url");
     const nonce = randomBytes(32).toString("base64url");
@@ -286,9 +269,9 @@ router.get("/google", async (req, res) => {
     const client = new OAuth2Client(
       config.clientId,
       config.clientSecret,
-      callbackUri(config.origin),
+      redirectUri,
     );
-    await db.insert(oauthTransactions).values({
+    insertOAuthTransaction({
       stateHash: hash(state),
       clientType,
       appChallenge: challenge,
@@ -421,8 +404,8 @@ router.get("/google/callback", async (req, res) => {
     );
     const loginCode = randomBytes(32).toString("base64url");
     const now = new Date();
-    await db.delete(loginCodes).where(lt(loginCodes.expiresAt, now));
-    await db.insert(loginCodes).values({
+    purgeExpired(now);
+    insertLoginCode({
       codeHash: hashLoginCode(loginCode),
       userId: user.id,
       challenge: transaction.record.appChallenge,
@@ -454,6 +437,134 @@ router.get("/google/callback", async (req, res) => {
   }
 });
 
+// Exchanges Google's authorization code (PKCE + nonce checked), approves or
+// looks up the account, and returns a one-time app login code.
+async function issueLoginCodeFromGoogle(
+  googleCode: string,
+  record: OAuthTransactionRecord,
+  redirectUri: string,
+  config: ReturnType<typeof googleConfig>,
+): Promise<string> {
+  if (!config.clientId || !config.clientSecret) {
+    throw new Error("Google OAuth client is not configured.");
+  }
+  const client = new OAuth2Client(
+    config.clientId,
+    config.clientSecret,
+    redirectUri,
+  );
+  const { tokens } = await client.getToken({
+    code: googleCode,
+    codeVerifier: record.googleCodeVerifier,
+    redirect_uri: redirectUri,
+  });
+  if (!tokens.id_token) throw new Error("Google returned no identity token.");
+
+  const ticket = await client.verifyIdToken({
+    idToken: tokens.id_token,
+    audience: config.clientId,
+  });
+  const payload = ticket.getPayload();
+  const nonce = (payload as (typeof payload & { nonce?: string }) | undefined)
+    ?.nonce;
+  if (!nonce || !hashesMatch(hash(nonce), record.googleNonceHash)) {
+    throw new Error("Google sign-in nonce did not match.");
+  }
+
+  const user = await resolveGoogleAccount(
+    {
+      email: payload?.email,
+      email_verified: payload?.email_verified,
+      hd: payload?.hd,
+      name: payload?.name,
+    },
+    config,
+    accountRepository,
+  );
+  const loginCode = randomBytes(32).toString("base64url");
+  const now = new Date();
+  purgeExpired(now);
+  insertLoginCode({
+    codeHash: hashLoginCode(loginCode),
+    userId: user.id,
+    challenge: record.appChallenge,
+    expiresAt: new Date(now.getTime() + LOGIN_CODE_TTL_MS),
+  });
+  return loginCode;
+}
+
+router.post("/google/complete", async (req, res) => {
+  const config = googleConfig();
+  if (!config.configured || !config.clientId || !config.clientSecret || !config.webCallbackUri) {
+    authError(res, 503, SIGN_IN_SETUP_MESSAGE, "AUTH_NOT_CONFIGURED");
+    return;
+  }
+
+  const body = req.body as { code?: unknown; state?: unknown } | undefined;
+  const googleCode = queryString(body?.code);
+  const state = queryString(body?.state);
+  if (
+    !googleCode ||
+    googleCode.length > 2048 ||
+    !state ||
+    !/^[A-Za-z0-9_-]{43}$/.test(state)
+  ) {
+    authError(
+      res,
+      400,
+      "The sign-in request is invalid. Start again.",
+      "AUTH_INVALID",
+    );
+    return;
+  }
+
+  const transaction = await consumeOAuthTransaction(state);
+  if (transaction.kind !== "valid" || transaction.record.clientType !== "web") {
+    authError(
+      res,
+      410,
+      "This sign-in request expired. Start again.",
+      "SIGN_IN_EXPIRED",
+    );
+    return;
+  }
+
+  try {
+    const code = await issueLoginCodeFromGoogle(
+      googleCode,
+      transaction.record,
+      config.webCallbackUri,
+      config,
+    );
+    res.json({ code });
+  } catch (error) {
+    if (error instanceof GoogleIdentityRejected) {
+      authError(
+        res,
+        403,
+        "This account isn't allowed. Use your company Google account.",
+        "NOT_ALLOWED",
+      );
+      return;
+    }
+    if (error instanceof AccountAccessRemoved) {
+      authError(
+        res,
+        403,
+        "Access to this account was removed. Contact your admin.",
+        "ACCESS_REMOVED",
+      );
+      return;
+    }
+    authError(
+      res,
+      401,
+      "Google sign-in could not be completed. Try again.",
+      "SIGN_IN_FAILED",
+    );
+  }
+});
+
 router.post("/exchange", async (req, res) => {
   const config = googleConfig();
   if (!config.configured) {
@@ -477,39 +588,29 @@ router.post("/exchange", async (req, res) => {
   try {
     const userId = await redeemLoginCode(input.code, input.verifier, {
       async findByHash(codeHash) {
-        const [record] = await db
-          .select({
-            userId: loginCodes.userId,
-            challenge: loginCodes.challenge,
-            expiresAt: loginCodes.expiresAt,
-          })
-          .from(loginCodes)
-          .where(eq(loginCodes.codeHash, codeHash))
-          .limit(1);
-        return record ?? null;
+        const record = getLoginCode(codeHash);
+        return record
+          ? {
+              userId: record.userId,
+              challenge: record.challenge,
+              expiresAt: record.expiresAt,
+            }
+          : null;
       },
       async consumeIfValid(codeHash, now) {
-        const [record] = await db
-          .delete(loginCodes)
-          .where(
-            and(
-              eq(loginCodes.codeHash, codeHash),
-              gt(loginCodes.expiresAt, now),
-            ),
-          )
-          .returning({
-            userId: loginCodes.userId,
-            challenge: loginCodes.challenge,
-            expiresAt: loginCodes.expiresAt,
-          });
-        return record ?? null;
+        const record = getLoginCode(codeHash);
+        if (!record || record.expiresAt.getTime() <= now.getTime()) {
+          return null;
+        }
+        deleteLoginCode(codeHash);
+        return {
+          userId: record.userId,
+          challenge: record.challenge,
+          expiresAt: record.expiresAt,
+        };
       },
     });
-    const [user] = await db
-      .select()
-      .from(allowedUsers)
-      .where(eq(allowedUsers.id, userId))
-      .limit(1);
+    const user = findUserById(userId);
     if (!user || !user.active || user.status === "removed") {
       authError(
         res,

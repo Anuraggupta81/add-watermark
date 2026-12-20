@@ -1,12 +1,4 @@
 import { Router, type Request, type Response } from "express";
-import { asc, desc, eq, inArray } from "drizzle-orm";
-import {
-  batchItems,
-  batches,
-  db,
-  watermarkSettings,
-  type AllowedUser,
-} from "@workspace/db";
 import {
   CreateBatchBody,
   UpdateSettingsBody,
@@ -17,10 +9,16 @@ import {
 import { canEditSettings, canViewBatch } from "../lib/access";
 import { approvedRequired, currentUser } from "../lib/auth";
 import { logger } from "../lib/logger";
-
-type SettingsRecord = typeof watermarkSettings.$inferSelect;
-type BatchRecord = typeof batches.$inferSelect;
-type BatchItemRecord = typeof batchItems.$inferSelect;
+import {
+  getWatermarkSettings,
+  insertBatch,
+  listBatchItems,
+  listBatches,
+  setWatermarkSettings,
+  type BatchItemRecord,
+  type BatchRecord,
+  type WatermarkSettingsRecord,
+} from "../lib/store";
 
 const router = Router();
 
@@ -33,7 +31,7 @@ function apiError(
   res.status(status).json({ error, code });
 }
 
-function toSettings(row: SettingsRecord | undefined): WatermarkSettings {
+function toSettings(row: WatermarkSettingsRecord | null): WatermarkSettings {
   return {
     logoBase64: row?.logoImage ? row.logoImage.toString("base64") : null,
     logoMime: row?.logoMime ?? null,
@@ -72,12 +70,7 @@ function toBatch(row: BatchRecord, items: BatchItemRecord[]): Batch {
 
 router.get("/settings", approvedRequired, async (_req, res, next) => {
   try {
-    const [row] = await db
-      .select()
-      .from(watermarkSettings)
-      .where(eq(watermarkSettings.id, 1))
-      .limit(1);
-    res.json(toSettings(row));
+    res.json(toSettings(getWatermarkSettings()));
   } catch (error) {
     next(error);
   }
@@ -119,46 +112,21 @@ router.put("/settings", approvedRequired, async (req, res, next) => {
       );
       return;
     }
-    const [previous] = await db
-      .select({ version: watermarkSettings.version })
-      .from(watermarkSettings)
-      .where(eq(watermarkSettings.id, 1))
-      .limit(1);
-    const [row] = await db
-      .insert(watermarkSettings)
-      .values({
-        id: 1,
-        logoImage: image,
-        logoMime: input.logoMime,
-        logoWidth: input.logoWidth,
-        logoHeight: input.logoHeight,
-        logoHasTransparency: input.logoHasTransparency,
-        opacity: input.opacity,
-        sizePct: input.sizePct,
-        spacing: Math.round(input.spacing * 100),
-        angleDeg: input.angleDeg,
-        updatedBy: user.id,
-        updatedAt: new Date(),
-        version: (previous?.version ?? 0) + 1,
-      })
-      .onConflictDoUpdate({
-        target: watermarkSettings.id,
-        set: {
-          logoImage: image,
-          logoMime: input.logoMime,
-          logoWidth: input.logoWidth,
-          logoHeight: input.logoHeight,
-          logoHasTransparency: input.logoHasTransparency,
-          opacity: input.opacity,
-          sizePct: input.sizePct,
-          spacing: Math.round(input.spacing * 100),
-          angleDeg: input.angleDeg,
-          updatedBy: user.id,
-          updatedAt: new Date(),
-          version: (previous?.version ?? 0) + 1,
-        },
-      })
-      .returning();
+    const previous = getWatermarkSettings();
+    const row = setWatermarkSettings({
+      logoImage: image,
+      logoMime: input.logoMime,
+      logoWidth: input.logoWidth,
+      logoHeight: input.logoHeight,
+      logoHasTransparency: input.logoHasTransparency,
+      opacity: input.opacity,
+      sizePct: input.sizePct,
+      spacing: Math.round(input.spacing * 100),
+      angleDeg: input.angleDeg,
+      updatedBy: user.id,
+      updatedAt: new Date(),
+      version: (previous?.version ?? 0) + 1,
+    });
     res.json(toSettings(row));
   } catch (error) {
     next(error);
@@ -168,25 +136,10 @@ router.put("/settings", approvedRequired, async (req, res, next) => {
 router.get("/batches", approvedRequired, async (req, res, next) => {
   try {
     const user = currentUser(req);
-    const rows =
-      user.role === "admin"
-        ? await db.select().from(batches).orderBy(desc(batches.startedAt))
-        : await db
-            .select()
-            .from(batches)
-            .where(eq(batches.userId, user.id))
-            .orderBy(desc(batches.startedAt));
-    const visibleRows = rows.filter((row) =>
-      canViewBatch(user.role, user.id, row.userId),
-    );
-    const ids = visibleRows.map((row) => row.id);
-    const items = ids.length
-      ? await db
-          .select()
-          .from(batchItems)
-          .where(inArray(batchItems.batchId, ids))
-          .orderBy(asc(batchItems.id))
-      : [];
+    const visibleRows = listBatches()
+      .filter((row) => canViewBatch(user.role, user.id, row.userId))
+      .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
+    const items = listBatchItems(visibleRows.map((row) => row.id));
     const grouped = new Map<number, BatchItemRecord[]>();
     for (const item of items) {
       const existing = grouped.get(item.batchId) ?? [];
@@ -219,36 +172,25 @@ router.post("/batches", approvedRequired, async (req, res, next) => {
       return;
     }
 
-    const result = await db.transaction(async (tx) => {
-      const [created] = await tx
-        .insert(batches)
-        .values({
-          userId: user.id,
-          startedAt: new Date(input.startedAt),
-          finishedAt: new Date(input.finishedAt),
-          photoCount: input.photoCount,
-          successCount: input.successCount,
-          failedCount: input.failedCount,
-          folder: input.folder,
-          settingsVersion: input.settingsVersion,
-        })
-        .returning();
-      if (!created) throw new Error("Batch was not created.");
-      const itemRows = await tx
-        .insert(batchItems)
-        .values(
-          input.items.map((item) => ({
-            batchId: created.id,
-            originalName: item.originalName,
-            outputName: item.outputName,
-            status: item.status,
-            errorMessage: item.errorMessage,
-          })),
-        )
-        .returning();
-      return toBatch(created, itemRows);
-    });
-    res.status(201).json(result);
+    const created = insertBatch(
+      {
+        userId: user.id,
+        startedAt: new Date(input.startedAt),
+        finishedAt: new Date(input.finishedAt),
+        photoCount: input.photoCount,
+        successCount: input.successCount,
+        failedCount: input.failedCount,
+        folder: input.folder,
+        settingsVersion: input.settingsVersion,
+      },
+      input.items.map((item) => ({
+        originalName: item.originalName,
+        outputName: item.outputName,
+        status: item.status,
+        errorMessage: item.errorMessage ?? null,
+      })),
+    );
+    res.status(201).json(toBatch(created.batch, created.items));
   } catch (error) {
     next(error);
   }

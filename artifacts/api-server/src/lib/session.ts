@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { AccessStatus, AllowedUser, AppRole } from "@workspace/db";
+import type { AccessStatus, AllowedUser, AppRole } from "./store";
 import type { SessionScope } from "./access";
 
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;

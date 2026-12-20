@@ -1514,7 +1514,7 @@ function OAuthCallback() {
   useEffect(()=>{headingRef.current?.focus({preventScroll:true});},[failure]);
   useEffect(()=>{
     const result=initial.current!;
-    window.history.replaceState({},document.title,'/web-auth/callback');
+    window.history.replaceState({},document.title,window.location.pathname);
     if(result.error){
       const messages:Record<string,string>={
         access_denied:'Google sign-in was cancelled. You can return and try again.',
@@ -1537,7 +1537,14 @@ function OAuthCallback() {
     if(!result.code){setFailure('The sign-in code is missing or has expired. Please start again.');return;}
     if(!verifier){setFailure('This sign-in session could not be verified. Please start again.');return;}
     setStarted(true);
-    exchange.mutate({data:{code:result.code,verifier}},{onSuccess:(session)=>{queryClient.clear();removeCachedAccountData();sessionStorage.setItem(SESSION_KEY,JSON.stringify(session));markServerContact();setLocation('/');},onError:()=>setFailure('That sign-in code may have expired. Please return to the sign-in page and try again.')});
+    const finish=(loginCode:string)=>exchange.mutate({data:{code:loginCode,verifier}},{onSuccess:(session)=>{queryClient.clear();removeCachedAccountData();sessionStorage.setItem(SESSION_KEY,JSON.stringify(session));markServerContact();setLocation('/');},onError:()=>setFailure('That sign-in code may have expired. Please return to the sign-in page and try again.')});
+    if(!result.state){finish(result.code);return;}
+    // Google returned its own authorization code to this page. The API checks
+    // it against the stored PKCE/nonce values and returns an app login code.
+    fetch('/auth/google/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:result.code,state:result.state})})
+      .then(async(response)=>{if(!response.ok)throw new Error('Google sign-in could not be completed.');return response.json() as Promise<{code:string}>;})
+      .then((body)=>finish(body.code))
+      .catch(()=>setFailure('Google sign-in could not be completed. Please return to sign in and try again.'));
   },[]);
   return <main className="content" style={{maxWidth:600,paddingTop:'14vh'}}><Brand/><section className="panel" style={{marginTop:40,textAlign:'center',padding:'40px 28px'}}>{failure?<><div style={{margin:'0 auto 15px',width:48,height:48,borderRadius:15,background:'hsl(var(--error-background))',display:'grid',placeItems:'center',color:'hsl(var(--destructive))'}}><AlertTriangle size={22} aria-hidden="true"/></div><h1 ref={headingRef} tabIndex={-1} className="auth-heading" style={{fontSize:27}}>Sign-in needs a fresh start</h1><div className="error-surface" role="alert" style={{marginTop:14,textAlign:'left'}}><AlertTriangle size={16} aria-hidden="true"/><p>{failure}</p></div><div style={{display:'flex',justifyContent:'center',gap:10,marginTop:20}}><Link className="primary-btn" href="/" data-testid="link-callback-retry">Return to sign in</Link><button className="secondary-btn" onClick={()=>setLocation('/')} type="button" data-testid="button-callback-cancel">Cancel</button></div></>:<><div className="skeleton" style={{width:46,height:46,borderRadius:16,margin:'0 auto 16px'}}/><h1 ref={headingRef} tabIndex={-1} className="auth-heading" style={{fontSize:27}}>Finishing secure sign-in</h1><p aria-live="polite">{started?'Verifying your one-time login code…':'Preparing your secure session…'}</p></>}</section></main>;
 }
@@ -1570,6 +1577,7 @@ function FocusOnNavigation() {
 function Router() {
   return <ErrorBoundary><FocusOnNavigation/><Switch>
     <Route path="/" component={AuthGate}/>
+    <Route path="/callback" component={OAuthCallback}/>
     <Route path="/web-auth/callback" component={OAuthCallback}/>
     <Route path="/access/pending">{()=><AccessState kind="pending" reason={null}/>}</Route>
     <Route path="/access/denied">{()=><AccessState kind="denied" reason={null}/>}</Route>

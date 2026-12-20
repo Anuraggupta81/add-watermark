@@ -1,7 +1,6 @@
-import { eq } from "drizzle-orm";
 import type { NextFunction, Request, Response } from "express";
-import { allowedUsers, db, type AllowedUser } from "@workspace/db";
 import { accessSnapshotMatches, canAccessRoute, canAdminister } from "./access";
+import { findUserById, type AllowedUser } from "./store";
 import { verifySession, type SessionClaims } from "./session";
 
 export type AuthenticatedRequest = Request & {
@@ -42,11 +41,7 @@ async function resolveSession(
     return null;
   }
 
-  const [user] = await db
-    .select()
-    .from(allowedUsers)
-    .where(eq(allowedUsers.id, claims.sub))
-    .limit(1);
+  const user = findUserById(claims.sub);
   if (!user || !user.active || user.status === "removed") {
     apiError(
       res,

@@ -1,21 +1,21 @@
-import { and, desc, eq, or } from "drizzle-orm";
 import {
   Router,
   type NextFunction,
   type Request,
   type Response,
 } from "express";
-import {
-  accessAudit,
-  allowedUsers,
-  db,
-  type AccessAuditAction,
-  type AllowedUser,
-} from "@workspace/db";
 import { DenyAccessRequestBody, UpdateUserRoleBody } from "@workspace/api-zod";
 import { adminRequired, approvedRequired, currentUser } from "../lib/auth";
 import { canRemoveOrDemoteAdmin } from "../lib/access";
 import { logger } from "../lib/logger";
+import {
+  findUserById,
+  insertAudit,
+  listUsers,
+  updateUser,
+  type AccessAuditAction,
+  type AllowedUser,
+} from "../lib/store";
 
 const router = Router();
 router.use(approvedRequired, adminRequired);
@@ -60,6 +60,20 @@ function parseUserId(req: Request): number {
   return id;
 }
 
+function requireUser(id: number): AllowedUser {
+  const target = findUserById(id);
+  if (!target) {
+    throw new AdminRouteError(404, "USER_NOT_FOUND", "This user was not found.");
+  }
+  return target;
+}
+
+function approvedAdminCount(): number {
+  return listUsers().filter(
+    (row) => row.role === "admin" && row.status === "approved" && row.active,
+  ).length;
+}
+
 function handleRouteError(
   error: unknown,
   res: Response,
@@ -78,11 +92,9 @@ function handleRouteError(
 
 router.get("/requests", async (_req, res, next) => {
   try {
-    const rows = await db
-      .select()
-      .from(allowedUsers)
-      .where(eq(allowedUsers.status, "pending"))
-      .orderBy(desc(allowedUsers.requestedAt));
+    const rows = listUsers()
+      .filter((row) => row.status === "pending")
+      .sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime());
     res.json(rows.map(toAdminUser));
   } catch (error) {
     next(error);
@@ -91,13 +103,13 @@ router.get("/requests", async (_req, res, next) => {
 
 router.get("/users", async (_req, res, next) => {
   try {
-    const rows = await db
-      .select()
-      .from(allowedUsers)
-      .where(
-        and(eq(allowedUsers.status, "approved"), eq(allowedUsers.active, true)),
-      )
-      .orderBy(allowedUsers.displayName, allowedUsers.email);
+    const rows = listUsers()
+      .filter((row) => row.status === "approved" && row.active)
+      .sort(
+        (a, b) =>
+          a.displayName.localeCompare(b.displayName) ||
+          a.email.localeCompare(b.email),
+      );
     res.json(rows.map(toAdminUser));
   } catch (error) {
     next(error);
@@ -108,48 +120,29 @@ router.post("/users/:id/approve", async (req, res, next) => {
   try {
     const id = parseUserId(req);
     const actor = currentUser(req);
-    const updated = await db.transaction(async (tx) => {
-      const [target] = await tx
-        .select()
-        .from(allowedUsers)
-        .where(eq(allowedUsers.id, id))
-        .for("update")
-        .limit(1);
-      if (!target) {
-        throw new AdminRouteError(
-          404,
-          "USER_NOT_FOUND",
-          "This request was not found.",
-        );
-      }
-      if (target.status !== "pending") {
-        throw new AdminRouteError(
-          409,
-          "REQUEST_NOT_PENDING",
-          "This request is no longer pending.",
-        );
-      }
-      const [user] = await tx
-        .update(allowedUsers)
-        .set({
-          status: "approved",
-          active: true,
-          decidedAt: new Date(),
-          decidedBy: actor.id,
-          decisionReason: null,
-        })
-        .where(eq(allowedUsers.id, id))
-        .returning();
-      if (!user) throw new Error("Approved user update returned no row.");
-      await tx.insert(accessAudit).values({
-        actorUserId: actor.id,
-        targetUserId: id,
-        action: "approve",
-        reason: null,
-      });
-      return user;
+    const target = requireUser(id);
+    if (target.status !== "pending") {
+      throw new AdminRouteError(
+        409,
+        "REQUEST_NOT_PENDING",
+        "This request is no longer pending.",
+      );
+    }
+    const user = updateUser(id, {
+      status: "approved",
+      active: true,
+      decidedAt: new Date(),
+      decidedBy: actor.id,
+      decisionReason: null,
     });
-    res.json(toAdminUser(updated));
+    if (!user) throw new Error("Approved user update returned no row.");
+    insertAudit({
+      actorUserId: actor.id,
+      targetUserId: id,
+      action: "approve",
+      reason: null,
+    });
+    res.json(toAdminUser(user));
   } catch (error) {
     handleRouteError(error, res, next);
   }
@@ -161,48 +154,29 @@ router.post("/users/:id/deny", async (req, res, next) => {
     const actor = currentUser(req);
     const input = DenyAccessRequestBody.parse(req.body ?? {});
     const reason = input.reason?.trim() || null;
-    const updated = await db.transaction(async (tx) => {
-      const [target] = await tx
-        .select()
-        .from(allowedUsers)
-        .where(eq(allowedUsers.id, id))
-        .for("update")
-        .limit(1);
-      if (!target) {
-        throw new AdminRouteError(
-          404,
-          "USER_NOT_FOUND",
-          "This request was not found.",
-        );
-      }
-      if (target.status !== "pending") {
-        throw new AdminRouteError(
-          409,
-          "REQUEST_NOT_PENDING",
-          "This request is no longer pending.",
-        );
-      }
-      const [user] = await tx
-        .update(allowedUsers)
-        .set({
-          status: "denied",
-          active: true,
-          decidedAt: new Date(),
-          decidedBy: actor.id,
-          decisionReason: reason,
-        })
-        .where(eq(allowedUsers.id, id))
-        .returning();
-      if (!user) throw new Error("Denied user update returned no row.");
-      await tx.insert(accessAudit).values({
-        actorUserId: actor.id,
-        targetUserId: id,
-        action: "deny",
-        reason,
-      });
-      return user;
+    const target = requireUser(id);
+    if (target.status !== "pending") {
+      throw new AdminRouteError(
+        409,
+        "REQUEST_NOT_PENDING",
+        "This request is no longer pending.",
+      );
+    }
+    const user = updateUser(id, {
+      status: "denied",
+      active: true,
+      decidedAt: new Date(),
+      decidedBy: actor.id,
+      decisionReason: reason,
     });
-    res.json(toAdminUser(updated));
+    if (!user) throw new Error("Denied user update returned no row.");
+    insertAudit({
+      actorUserId: actor.id,
+      targetUserId: id,
+      action: "deny",
+      reason,
+    });
+    res.json(toAdminUser(user));
   } catch (error) {
     handleRouteError(error, res, next);
   }
@@ -212,69 +186,36 @@ router.post("/users/:id/remove", async (req, res, next) => {
   try {
     const id = parseUserId(req);
     const actor = currentUser(req);
-    const updated = await db.transaction(async (tx) => {
-      const rows = await tx
-        .select()
-        .from(allowedUsers)
-        .where(
-          or(
-            eq(allowedUsers.id, id),
-            and(
-              eq(allowedUsers.role, "admin"),
-              eq(allowedUsers.status, "approved"),
-              eq(allowedUsers.active, true),
-            ),
-          ),
-        )
-        .orderBy(allowedUsers.id)
-        .for("update");
-      const target = rows.find((row) => row.id === id);
-      if (!target) {
-        throw new AdminRouteError(
-          404,
-          "USER_NOT_FOUND",
-          "This user was not found.",
-        );
-      }
-      if (target.status !== "approved" || !target.active) {
-        throw new AdminRouteError(
-          409,
-          "USER_NOT_APPROVED",
-          "Only approved users can be removed.",
-        );
-      }
-      const adminCount = rows.filter(
-        (row) =>
-          row.role === "admin" && row.status === "approved" && row.active,
-      ).length;
-      if (!canRemoveOrDemoteAdmin(target.role, target.status, adminCount)) {
-        throw new AdminRouteError(
-          409,
-          "LAST_ADMIN_REQUIRED",
-          "This is the last admin. Make another approved user an admin before removing this account.",
-        );
-      }
-      const [user] = await tx
-        .update(allowedUsers)
-        .set({
-          status: "removed",
-          active: false,
-          decidedAt: new Date(),
-          decidedBy: actor.id,
-          decisionReason: null,
-        })
-        .where(eq(allowedUsers.id, id))
-        .returning();
-      if (!user) throw new Error("Removed user update returned no row.");
-      await tx.insert(accessAudit).values({
-        actorUserId: actor.id,
-        targetUserId: id,
-        action: "remove",
-        reason: null,
-      });
-      return user;
+    const target = requireUser(id);
+    if (target.status !== "approved" || !target.active) {
+      throw new AdminRouteError(
+        409,
+        "USER_NOT_APPROVED",
+        "Only approved users can be removed.",
+      );
+    }
+    if (!canRemoveOrDemoteAdmin(target.role, target.status, approvedAdminCount())) {
+      throw new AdminRouteError(
+        409,
+        "LAST_ADMIN_REQUIRED",
+        "This is the last admin. Make another approved user an admin before removing this account.",
+      );
+    }
+    const user = updateUser(id, {
+      status: "removed",
+      active: false,
+      decidedAt: new Date(),
+      decidedBy: actor.id,
+      decisionReason: null,
     });
-    res.json(toAdminUser(updated));
+    if (!user) throw new Error("Removed user update returned no row.");
+    insertAudit({
+      actorUserId: actor.id,
+      targetUserId: id,
+      action: "remove",
+      reason: null,
+    });
+    res.json(toAdminUser(user));
   } catch (error) {
     handleRouteError(error, res, next);
   }
@@ -285,75 +226,42 @@ router.post("/users/:id/role", async (req, res, next) => {
     const id = parseUserId(req);
     const actor = currentUser(req);
     const { role } = UpdateUserRoleBody.parse(req.body);
-    const result = await db.transaction(async (tx) => {
-      const rows = await tx
-        .select()
-        .from(allowedUsers)
-        .where(
-          or(
-            eq(allowedUsers.id, id),
-            and(
-              eq(allowedUsers.role, "admin"),
-              eq(allowedUsers.status, "approved"),
-              eq(allowedUsers.active, true),
-            ),
-          ),
-        )
-        .orderBy(allowedUsers.id)
-        .for("update");
-      const target = rows.find((row) => row.id === id);
-      if (!target) {
-        throw new AdminRouteError(
-          404,
-          "USER_NOT_FOUND",
-          "This user was not found.",
-        );
-      }
-      if (target.status !== "approved" || !target.active) {
-        throw new AdminRouteError(
-          409,
-          "USER_NOT_APPROVED",
-          "Only approved users can change roles.",
-        );
-      }
-      if (target.role === role) {
-        throw new AdminRouteError(
-          409,
-          "ROLE_UNCHANGED",
-          "This user already has that role.",
-        );
-      }
-      const adminCount = rows.filter(
-        (row) =>
-          row.role === "admin" && row.status === "approved" && row.active,
-      ).length;
-      if (
-        role === "staff" &&
-        !canRemoveOrDemoteAdmin(target.role, target.status, adminCount)
-      ) {
-        throw new AdminRouteError(
-          409,
-          "LAST_ADMIN_REQUIRED",
-          "This is the last admin. Make another approved user an admin before removing this role.",
-        );
-      }
-      const [user] = await tx
-        .update(allowedUsers)
-        .set({ role })
-        .where(eq(allowedUsers.id, id))
-        .returning();
-      if (!user) throw new Error("Role update returned no row.");
-      const action: AccessAuditAction =
-        role === "admin" ? "make_admin" : "remove_admin";
-      await tx.insert(accessAudit).values({
-        actorUserId: actor.id,
-        targetUserId: id,
-        action,
-        reason: null,
-      });
-      return user;
+    const target = requireUser(id);
+    if (target.status !== "approved" || !target.active) {
+      throw new AdminRouteError(
+        409,
+        "USER_NOT_APPROVED",
+        "Only approved users can change roles.",
+      );
+    }
+    if (target.role === role) {
+      throw new AdminRouteError(
+        409,
+        "ROLE_UNCHANGED",
+        "This user already has that role.",
+      );
+    }
+    if (
+      role === "staff" &&
+      !canRemoveOrDemoteAdmin(target.role, target.status, approvedAdminCount())
+    ) {
+      throw new AdminRouteError(
+        409,
+        "LAST_ADMIN_REQUIRED",
+        "This is the last admin. Make another approved user an admin before removing this role.",
+      );
+    }
+    const user = updateUser(id, { role });
+    if (!user) throw new Error("Role update returned no row.");
+    const action: AccessAuditAction =
+      role === "admin" ? "make_admin" : "remove_admin";
+    insertAudit({
+      actorUserId: actor.id,
+      targetUserId: id,
+      action,
+      reason: null,
     });
-    res.json(toAdminUser(result));
+    res.json(toAdminUser(user));
   } catch (error) {
     handleRouteError(error, res, next);
   }
