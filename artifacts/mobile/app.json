@@ -68,6 +68,11 @@
         "projectId": "aa1435f3-ea69-4986-9aa9-8936174540c9"
       }
     },
-    "owner": "vgtechconsultingptyltds-team"
+    "owner": "vgtechconsultingptyltds-team",
+    "install": {
+      "exclude": [
+        "react-native"
+      ]
+    }
   }
 }
