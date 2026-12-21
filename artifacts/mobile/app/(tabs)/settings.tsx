@@ -120,7 +120,8 @@ export default function SettingsScreen() {
   const settingsQuery = useGetSettings();
   const updateSettings = useUpdateSettings();
   const isAdmin = auth.session?.user.role === "admin";
-  const disabled = !isAdmin || !auth.online || updateSettings.isPending;
+  // Every approved user can change their own settings. Admins can change any user's.
+  const disabled = !auth.online || updateSettings.isPending;
   const [draft, setDraft] = useState<DraftSettings | null>(null);
   const [selectedLogo, setSelectedLogo] = useState<SelectedLogo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -217,7 +218,7 @@ export default function SettingsScreen() {
   };
 
   const save = async () => {
-    if (!activeLogo || !isAdmin) return;
+    if (!activeLogo) return;
     setError(null);
     const data: WatermarkSettingsInput = {
       ...activeLogo,
@@ -258,7 +259,7 @@ export default function SettingsScreen() {
       subtitle={
         isAdmin
           ? "The preview and every batch use the same rendering settings."
-          : "Staff can view company settings. Only admins can change them."
+          : "These are your watermark settings. Changes apply to your photos only."
       }
     >
       {error ? <ErrorBanner message={error} /> : null}
@@ -311,18 +312,18 @@ export default function SettingsScreen() {
             </AppText>
           </View>
         ) : null}
-        {isAdmin ? (
+        {(
           <SecondaryButton
             label={
               selectedLogo
                 ? "Choose a different logo"
-                : "Choose PNG or WebP logo"
+                : "Choose PNG, JPEG or WebP logo"
             }
             onPress={() => void chooseLogo()}
             disabled={!auth.online}
             testID="choose-logo"
           />
-        ) : null}
+        )}
       </Card>
       <Card>
         <AppText style={styles.sectionTitle}>Watermark appearance</AppText>
@@ -367,7 +368,7 @@ export default function SettingsScreen() {
           onChange={(angleDeg) => setDraft({ ...values, angleDeg })}
         />
       </Card>
-      {isAdmin ? (
+      {(
         <PrimaryButton
           label="Save changes"
           onPress={() => void save()}
@@ -375,7 +376,7 @@ export default function SettingsScreen() {
           loading={updateSettings.isPending}
           testID="save-settings"
         />
-      ) : null}
+      )}
       <Pressable
         accessibilityLabel="Sign out of Photo Watermarker"
         accessibilityRole="button"

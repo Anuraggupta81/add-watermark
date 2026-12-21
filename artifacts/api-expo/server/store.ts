@@ -111,16 +111,16 @@ function settingsFromRow(row: Row): WatermarkSettingsRecord {
   };
 }
 
-export async function getWatermarkSettings(): Promise<WatermarkSettingsRecord | null> {
-  const rows = await select<Row>("watermark_settings", new URLSearchParams({ id: "eq.1" }));
+export async function getWatermarkSettings(userId: number): Promise<WatermarkSettingsRecord | null> {
+  const rows = await select<Row>("watermark_settings", new URLSearchParams({ user_id: `eq.${userId}`, limit: "1" }));
   return rows[0] ? settingsFromRow(rows[0]) : null;
 }
 
-export async function saveWatermarkSettings(value: WatermarkSettingsRecord): Promise<WatermarkSettingsRecord> {
+export async function saveWatermarkSettings(userId: number, value: WatermarkSettingsRecord): Promise<WatermarkSettingsRecord> {
   const rows = await upsert<Row>(
     "watermark_settings",
     {
-      id: 1,
+      user_id: userId,
       logo_base64: value.logoBase64,
       logo_mime: value.logoMime,
       logo_width: value.logoWidth,
@@ -134,7 +134,7 @@ export async function saveWatermarkSettings(value: WatermarkSettingsRecord): Pro
       updated_at: value.updatedAt.toISOString(),
       version: value.version,
     },
-    "id",
+    "user_id",
   );
   return settingsFromRow(rows[0] as Row);
 }

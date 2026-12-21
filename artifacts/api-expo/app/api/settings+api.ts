@@ -1,9 +1,8 @@
 import { UpdateSettingsBody, type WatermarkSettings } from "@workspace/api-zod";
-import { canEditSettings } from "../../server/access";
 import { requireSession } from "../../server/auth";
 import { readConfig } from "../../server/config";
 import { ApiError, apiError, handle, readJson } from "../../server/http";
-import { getWatermarkSettings, saveWatermarkSettings } from "../../server/store";
+import { findUserById, getWatermarkSettings, saveWatermarkSettings } from "../../server/store";
 import { storageConfigured } from "../../server/supabase";
 import type { WatermarkSettingsRecord } from "../../server/types";
 
@@ -29,12 +28,33 @@ function requiredSecret(): string {
   return secret;
 }
 
+// Each approved user has their own settings. Admins can read and change any
+// user's settings by passing ?userId=. Other users get 403.
+async function targetUser(request: Request, self: { id: number; role: string }) {
+  const raw = new URL(request.url).searchParams.get("userId");
+  if (raw === null) return { id: self.id, editingOther: false };
+  const id = Number(raw);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    throw new ApiError(400, "INVALID_USER_ID", "Choose a valid user.");
+  }
+  if (id === self.id) return { id, editingOther: false };
+  if (self.role !== "admin") {
+    throw new ApiError(403, "ADMIN_REQUIRED", "Only admins can change another user's settings.");
+  }
+  if (!(await findUserById(id))) {
+    throw new ApiError(404, "USER_NOT_FOUND", "This user was not found.");
+  }
+  return { id, editingOther: true };
+}
+
 export function GET(request: Request) {
   return handle(async () => {
     const session = await requireSession(request, requiredSecret(), "approved");
     if (session instanceof Response) return session;
+    const target = await targetUser(request, session.user);
     // Without storage configured, the defaults are shown.
-    return Response.json(toSettings(storageConfigured() ? await getWatermarkSettings() : null));
+    const row = storageConfigured() ? await getWatermarkSettings(target.id) : null;
+    return Response.json(toSettings(row));
   });
 }
 
@@ -43,9 +63,7 @@ export function PUT(request: Request) {
     const session = await requireSession(request, requiredSecret(), "approved");
     if (session instanceof Response) return session;
     const { user } = session;
-    if (!canEditSettings(user.role)) {
-      return apiError(403, "Only admins can change logo and watermark settings.", "ADMIN_REQUIRED");
-    }
+    const target = await targetUser(request, user);
     if (!storageConfigured()) {
       throw new ApiError(503, "STORAGE_NOT_CONFIGURED", "Logo settings need storage, which is not configured.");
     }
@@ -58,8 +76,8 @@ export function PUT(request: Request) {
     const decodedLength = Math.floor((input.logoBase64.length * 3) / 4);
     if (decodedLength === 0 || decodedLength > 5 * 1024 * 1024) return tooLarge;
 
-    const previous = await getWatermarkSettings();
-    const saved = await saveWatermarkSettings({
+    const previous = await getWatermarkSettings(target.id);
+    const saved = await saveWatermarkSettings(target.id, {
       logoBase64: input.logoBase64,
       logoMime: input.logoMime,
       logoWidth: input.logoWidth,
