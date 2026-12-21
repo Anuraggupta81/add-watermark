@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Photo Watermarker",
-    "slug": "photo-watermarker",
+    "slug": "add-watermark",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon-coral-reef.png",
@@ -65,9 +65,9 @@
     },
     "extra": {
       "eas": {
-        "projectId": "eb4c2570-e2dc-48e8-82d6-16cc6f7703b1"
+        "projectId": "aa1435f3-ea69-4986-9aa9-8936174540c9"
       }
     },
-    "owner": "vgtechconsultingptyltd"
+    "owner": "vgtechconsultingptyltds-team"
   }
 }
