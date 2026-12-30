@@ -24,8 +24,9 @@ import {
 } from '@workspace/api-client-react';
 import type { AdminUser, AuthSession, BatchInput, WatermarkSettings, WatermarkSettingsInput } from '@workspace/api-client-react';
 import { setAuthFailureHandler, setAuthTokenGetter, setServerContactHandler } from '@workspace/api-client-react';
-import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Check, CheckCircle2, ChevronDown, Clock3, FileImage, Folder, History, ImagePlus, LockKeyhole, LogOut, Moon, RefreshCw, Settings2, ShieldCheck, Share2, Sun, Upload, Users, X } from 'lucide-react';
+import { Award, Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Check, CheckCircle2, ChevronDown, Clock3, FileImage, Folder, History, ImagePlus, LockKeyhole, LogOut, Moon, RefreshCw, Settings2, ShieldCheck, Share2, Sun, Upload, Users, X } from 'lucide-react';
 import coralIcon from './assets/icon-coral-reef.png';
+import CertificatesPage from '@/pages/Certificates';
 import samplePhoto from './assets/sample-photo-coral-reef.jpg';
 import { createBatchZip, downloadBlob } from './lib/downloads';
 import { getUniqueOutputName, logoHasTransparentPixels, monthFolderName, picturesFolderPath, renderWatermarkedPhoto } from './lib/watermark';
@@ -372,6 +373,7 @@ function Shell({ children, me }: { children: React.ReactNode; me: { name: string
   const nav = (mobile = false) => <nav className={mobile ? 'mobile-nav' : 'nav-group'} aria-label={mobile ? 'Mobile navigation' : 'Main navigation'}>
     {links.map(item => { const Icon = item.icon; return <Link key={item.href} href={item.href} className="nav-link" aria-current={location === item.href ? 'page' : undefined} data-testid={`link-nav-${item.label.toLowerCase().replaceAll(' ','-')}`}><Icon size={17}/><span>{item.label}</span></Link>; })}
     {me.role === 'admin' && !mobile && <Link href="/admin" className="nav-link" aria-current={location === '/admin' ? 'page' : undefined} data-testid="link-nav-administration"><Users size={17}/><span>Administration</span></Link>}
+    {me.role === 'admin' && !mobile && <Link href="/certificates" className="nav-link" aria-current={location === '/certificates' ? 'page' : undefined} data-testid="link-nav-certificates"><Award size={17}/><span>Certificates</span></Link>}
   </nav>;
   return <div className="app-shell">
     <aside className="side-rail"><Brand/><div><div className="nav-label">Workspace</div>{nav()}</div>
@@ -1585,6 +1587,7 @@ function Router() {
     <Route path="/process">{()=><Guarded><ProcessPage/></Guarded>}</Route>
     <Route path="/history">{()=><Guarded><HistoryPage/></Guarded>}</Route>
     <Route path="/admin">{()=><Guarded><AdminPage/></Guarded>}</Route>
+    <Route path="/certificates">{()=><Guarded><CertificatesPage/></Guarded>}</Route>
     <Route component={NotFound}/>
   </Switch></ErrorBoundary>;
 }
