@@ -57,6 +57,8 @@ export function pdfSource(project: ProjectRecord): ProjectForPdf {
     signatureBase64: project.signatureBase64,
     signatureMime: project.signatureMime,
     directorName: project.directorName,
+    courseName: project.courseName,
+    certificateDate: project.certificateDate,
     fields: project.fields,
   };
 }

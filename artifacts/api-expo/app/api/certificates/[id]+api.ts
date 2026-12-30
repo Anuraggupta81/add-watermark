@@ -14,6 +14,8 @@ export function GET(request: Request, { id }: { id: string }) {
       id: project.id,
       title: project.title,
       directorName: project.directorName,
+      courseName: project.courseName,
+      certificateDate: project.certificateDate,
       draft: project.draftBase64
         ? { base64: project.draftBase64, mime: project.draftMime, width: project.draftWidth, height: project.draftHeight }
         : null,
@@ -49,6 +51,14 @@ export function PUT(request: Request, { id }: { id: string }) {
         return apiError(400, "The director's name must be up to 120 characters.", "INVALID_INPUT");
       }
       patch.director_name = body.directorName;
+    }
+    for (const [field, column] of [["courseName", "course_name"], ["certificateDate", "certificate_date"]] as const) {
+      if (body[field] === undefined) continue;
+      const value = body[field];
+      if (value !== null && (typeof value !== "string" || value.length > 120)) {
+        return apiError(400, "Keep the course name and date to 120 characters.", "INVALID_INPUT");
+      }
+      patch[column] = value === null ? null : (value as string).trim() || null;
     }
     if (body.fields !== undefined) patch.fields = validateFields(body.fields);
 

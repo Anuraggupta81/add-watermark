@@ -38,6 +38,8 @@ export type ProjectForPdf = {
   signatureBase64: string | null;
   signatureMime: "image/png" | "image/jpeg" | null;
   directorName: string | null;
+  courseName: string | null;
+  certificateDate: string | null;
   fields: CertificateField[];
 };
 
@@ -194,6 +196,9 @@ export async function buildCertificatePdf(
   const valueFor = (key: string): string => {
     if (key === "name") return recipient?.fullName ?? "";
     if (key === "director") return project.directorName ?? "";
+    // Course and date are entered once for the whole project.
+    if (key === "course") return project.courseName ?? "";
+    if (key === "date") return project.certificateDate ?? "";
     return recipient?.details[key.toLowerCase()] ?? "";
   };
 

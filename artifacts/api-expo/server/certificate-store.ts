@@ -23,6 +23,8 @@ export type ProjectRecord = {
   ownerId: number;
   title: string;
   directorName: string | null;
+  courseName: string | null;
+  certificateDate: string | null;
   draftBase64: string | null;
   draftMime: "image/png" | "image/jpeg" | null;
   draftWidth: number | null;
@@ -61,6 +63,8 @@ function projectFromRow(row: Row): ProjectRecord {
     ownerId: Number(row.owner_id),
     title: String(row.title),
     directorName: (row.director_name as string | null) ?? null,
+    courseName: (row.course_name as string | null) ?? null,
+    certificateDate: (row.certificate_date as string | null) ?? null,
     draftBase64: (row.draft_base64 as string | null) ?? null,
     draftMime: (row.draft_mime as ProjectRecord["draftMime"]) ?? null,
     draftWidth: row.draft_width === null ? null : Number(row.draft_width),

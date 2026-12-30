@@ -35,6 +35,8 @@ type ProjectDetail = {
   id: number;
   title: string;
   directorName: string | null;
+  courseName: string | null;
+  certificateDate: string | null;
   draft: { base64: string; mime: string; width: number; height: number } | null;
   logo: { base64: string; mime: string } | null;
   signature: { base64: string; mime: string } | null;
@@ -87,8 +89,8 @@ function readImage(file: File): Promise<{ base64: string; mime: string; width: n
 const PRESET_FIELDS: { key: string; label: string; kind: FieldKind }[] = [
   { key: 'name', label: 'Student name', kind: 'text' },
   { key: 'director', label: 'Director name', kind: 'text' },
-  { key: 'course', label: 'Course (CSV column)', kind: 'text' },
-  { key: 'date', label: 'Date (CSV column)', kind: 'text' },
+  { key: 'course', label: 'Course name', kind: 'text' },
+  { key: 'date', label: 'Date', kind: 'text' },
   { key: 'logo', label: 'Company logo', kind: 'logo' },
   { key: 'signature', label: 'Director signature', kind: 'signature' },
 ];
@@ -168,6 +170,8 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [title, setTitle] = useState('');
   const [director, setDirector] = useState('');
+  const [courseName, setCourseName] = useState('');
+  const [certificateDate, setCertificateDate] = useState('');
   const [fields, setFields] = useState<Field[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
@@ -188,6 +192,8 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
     setDetail(project);
     setTitle(project.title);
     setDirector(project.directorName ?? '');
+    setCourseName(project.courseName ?? '');
+    setCertificateDate(project.certificateDate ?? '');
     setFields(project.fields);
     setRecipients(students);
   };
@@ -219,7 +225,7 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
   };
 
   const saveDetails = () => run(async () => {
-    await api(`/api/certificates/${id}`, { method: 'PUT', body: JSON.stringify({ title, directorName: director || null }) });
+    await api(`/api/certificates/${id}`, { method: 'PUT', body: JSON.stringify({ title, directorName: director || null, courseName: courseName || null, certificateDate: certificateDate || null }) });
     await load();
   }, 'Details saved.');
 
@@ -335,6 +341,8 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
   const previewText = (field: Field) => {
     if (field.key === 'name') return 'Student name';
     if (field.key === 'director') return director || 'Director name';
+    if (field.key === 'course') return courseName || 'Course name';
+    if (field.key === 'date') return certificateDate || 'Date';
     return `[${field.key}]`;
   };
 
@@ -413,6 +421,12 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
               </label>
               <label className="field-label">Director's name
                 <input className="input-field" value={director} maxLength={120} onChange={(e) => setDirector(e.currentTarget.value)} />
+              </label>
+              <label className="field-label">Course name (same for every student)
+                <input className="input-field" value={courseName} maxLength={120} placeholder="e.g. Welding Level 1" onChange={(e) => setCourseName(e.currentTarget.value)} />
+              </label>
+              <label className="field-label">Date (same for every student)
+                <input className="input-field" value={certificateDate} maxLength={120} placeholder="e.g. 30 December 2026" onChange={(e) => setCertificateDate(e.currentTarget.value)} />
               </label>
               <button className="secondary-btn" type="button" disabled={busy} onClick={() => void saveDetails()}>Save details</button>
             </section>
