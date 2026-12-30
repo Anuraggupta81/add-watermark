@@ -235,3 +235,23 @@ export async function buildCertificatePdf(
 export function safeFileName(value: string): string {
   return value.replace(/[\\/:*?"<>|\x00-\x1F]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "certificate";
 }
+
+// Parses names typed or pasted in one line, separated by semicolons (or new lines).
+// Each name becomes a student with no extra details.
+export function parseNamesList(text: string): { fullName: string; details: Record<string, string> }[] {
+  const names = text
+    .split(/[;\r\n]+/)
+    .map((n) => n.trim().replace(/\s+/g, " "))
+    .filter((n) => n.length > 0);
+  if (names.length === 0) {
+    throw new ApiError(400, "INVALID_NAMES", "Type at least one name, separated by semicolons.");
+  }
+  if (names.length > MAX_RECIPIENTS) {
+    throw new ApiError(400, "TOO_MANY_RECIPIENTS", `Enter at most ${MAX_RECIPIENTS} names at a time.`);
+  }
+  const long = names.find((n) => n.length > 120);
+  if (long) {
+    throw new ApiError(400, "INVALID_NAMES", `"${long.slice(0, 30)}…" is longer than 120 characters.`);
+  }
+  return names.map((fullName) => ({ fullName, details: {} }));
+}

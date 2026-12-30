@@ -175,6 +175,8 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [customKey, setCustomKey] = useState('');
+  const [listMode, setListMode] = useState<'names' | 'csv'>('names');
+  const [namesText, setNamesText] = useState('');
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvasHeight, setCanvasHeight] = useState(400);
 
@@ -258,6 +260,13 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
       setMessage(`${result.count} students uploaded. This replaces the previous list.`);
     });
   };
+
+  const saveNames = () => run(async () => {
+    const result = await api<{ count: number }>(`/api/certificates/${id}/recipients`, { method: 'POST', body: JSON.stringify({ names: namesText }) });
+    setNamesText('');
+    await load();
+    setMessage(`${result.count} students saved. This replaces the previous list.`);
+  });
 
   const generateAll = () => run(async () => {
     const response = await fetch(`/api/certificates/${id}/generate`, {
@@ -425,8 +434,22 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
 
             <section className="panel" style={{ padding: 16, display: 'grid', gap: 10 }}>
               <strong>3. Students</strong>
-              <p className="inline-meta">A CSV with a header row. It needs a column called <code>name</code>. Other columns can be placed on the certificate.</p>
-              <input type="file" accept=".csv,text/csv" onChange={(e) => uploadCsv(e.currentTarget.files?.[0])} />
+              <div role="radiogroup" aria-label="How to enter students" style={{ display: 'flex', gap: 14 }}>
+                <label><input type="radio" name="list-mode" checked={listMode === 'names'} onChange={() => setListMode('names')} /> Type names</label>
+                <label><input type="radio" name="list-mode" checked={listMode === 'csv'} onChange={() => setListMode('csv')} /> Upload CSV</label>
+              </div>
+              {listMode === 'names' ? (
+                <>
+                  <label className="field-label" htmlFor="student-names">Student names, separated by semicolons</label>
+                  <textarea id="student-names" className="input-field" rows={4} placeholder="Jane Smith; Raj Patel; Mick O'Brien" value={namesText} onChange={(e) => setNamesText(e.currentTarget.value)} />
+                  <button className="secondary-btn" type="button" disabled={busy || !namesText.trim()} onClick={() => void saveNames()}>Save student list</button>
+                </>
+              ) : (
+                <>
+                  <p className="inline-meta">A CSV with a header row. It needs a column called <code>name</code>. Other columns can be placed on the certificate.</p>
+                  <input type="file" accept=".csv,text/csv" onChange={(e) => uploadCsv(e.currentTarget.files?.[0])} />
+                </>
+              )}
               <p className="inline-meta">{recipients.length} students · {detail.generatedCount} generated</p>
               {recipients.length > 0 ? (
                 <div style={{ maxHeight: 240, overflow: 'auto', display: 'grid', gap: 6 }}>
