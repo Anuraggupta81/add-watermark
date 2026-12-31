@@ -15,7 +15,8 @@
       },
       "android": {
         "image": "sdk-58",
-        "buildType": "apk"
+        "buildType": "apk",
+        "resourceClass": "large"
       }
     }
   }
