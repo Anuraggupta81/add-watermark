@@ -320,7 +320,6 @@ function Brand() {
 const links = [
   { href: '/', label: 'Home Page', icon: Activity },
   { href: '/process', label: 'Watermark photos', icon: ImagePlus },
-  { href: '/history', label: 'History', icon: History },
   { href: '/settings', label: 'Shared settings', icon: Settings2 },
 ];
 function useOfflineBatchSync(ownerEmail: string) {
@@ -370,12 +369,12 @@ function useOfflineBatchSync(ownerEmail: string) {
 function Shell({ children, me }: { children: React.ReactNode; me: { name: string; role: string; email: string } }) {
   const [location] = useLocation();
 
-  // Order: Home Page, Watermark photos, [Certificates, Certificate generation for admins], History, Shared settings.
+  // Order: Home Page, Watermark photos, [Certificates, Certificate generation for admins], Shared settings.
   const certificateLinks = me.role === 'admin' ? [
     { href: '/certificates', label: 'Certificates', icon: Award },
     { href: '/certificate-generation', label: 'Certificate generation', icon: ArrowDownToLine },
   ] : [];
-  const orderedLinks = [links[0], links[1], ...certificateLinks, links[2], links[3]];
+  const orderedLinks = [links[0], links[1], ...certificateLinks, links[2]];
   const nav = (mobile = false) => <nav className={mobile ? 'mobile-nav' : 'nav-group'} aria-label={mobile ? 'Mobile navigation' : 'Main navigation'}>
     {orderedLinks.map(item => { const Icon = item.icon; return <Link key={item.href} href={item.href} className="nav-link" aria-current={location === item.href ? 'page' : undefined} data-testid={`link-nav-${item.label.toLowerCase().replaceAll(' ','-')}`}><Icon size={17}/><span>{item.label}</span></Link>; })}
     {me.role === 'admin' && !mobile && <Link href="/admin" className="nav-link" aria-current={location === '/admin' ? 'page' : undefined} data-testid="link-nav-administration"><Users size={17}/><span>Administration</span></Link>}
