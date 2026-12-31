@@ -19,7 +19,8 @@
   },
   "pnpm": {
     "overrides": {
-      "eslint-plugin-react-hooks>zod-validation-error": "^4.0.1"
+      "eslint-plugin-react-hooks>zod-validation-error": "^4.0.1",
+      "react-native": "0.88.0"
     }
   }
 }

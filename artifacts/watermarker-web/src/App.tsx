@@ -24,8 +24,9 @@ import {
 } from '@workspace/api-client-react';
 import type { AdminUser, AuthSession, BatchInput, WatermarkSettings, WatermarkSettingsInput } from '@workspace/api-client-react';
 import { setAuthFailureHandler, setAuthTokenGetter, setServerContactHandler } from '@workspace/api-client-react';
-import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Check, CheckCircle2, ChevronDown, Clock3, FileImage, Folder, History, ImagePlus, LockKeyhole, LogOut, Moon, RefreshCw, Settings2, ShieldCheck, Share2, Sun, Upload, Users, X } from 'lucide-react';
+import { Award, Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Check, CheckCircle2, ChevronDown, Clock3, FileImage, Folder, History, ImagePlus, LockKeyhole, LogOut, Moon, RefreshCw, Settings2, ShieldCheck, Share2, Sun, Upload, Users, X } from 'lucide-react';
 import coralIcon from './assets/icon-coral-reef.png';
+import CertificatesPage, { CertificateGenerationPage } from '@/pages/Certificates';
 import samplePhoto from './assets/sample-photo-coral-reef.jpg';
 import { createBatchZip, downloadBlob } from './lib/downloads';
 import { getUniqueOutputName, logoHasTransparentPixels, monthFolderName, picturesFolderPath, renderWatermarkedPhoto } from './lib/watermark';
@@ -317,9 +318,8 @@ function Brand() {
   return <div className="brand"><img src={coralIcon} alt="" /><span>Photo Watermarker</span></div>;
 }
 const links = [
-  { href: '/', label: 'Overview', icon: Activity },
+  { href: '/', label: 'Home Page', icon: Activity },
   { href: '/process', label: 'Watermark photos', icon: ImagePlus },
-  { href: '/history', label: 'History', icon: History },
   { href: '/settings', label: 'Shared settings', icon: Settings2 },
 ];
 function useOfflineBatchSync(ownerEmail: string) {
@@ -368,9 +368,15 @@ function useOfflineBatchSync(ownerEmail: string) {
 }
 function Shell({ children, me }: { children: React.ReactNode; me: { name: string; role: string; email: string } }) {
   const [location] = useLocation();
-  useOfflineBatchSync(me.email);
+
+  // Order: Home Page, Watermark photos, [Certificates, Certificate generation for admins], Shared settings.
+  const certificateLinks = me.role === 'admin' ? [
+    { href: '/certificates', label: 'Certificates', icon: Award },
+    { href: '/certificate-generation', label: 'Certificate generation', icon: ArrowDownToLine },
+  ] : [];
+  const orderedLinks = [links[0], links[1], ...certificateLinks, links[2]];
   const nav = (mobile = false) => <nav className={mobile ? 'mobile-nav' : 'nav-group'} aria-label={mobile ? 'Mobile navigation' : 'Main navigation'}>
-    {links.map(item => { const Icon = item.icon; return <Link key={item.href} href={item.href} className="nav-link" aria-current={location === item.href ? 'page' : undefined} data-testid={`link-nav-${item.label.toLowerCase().replaceAll(' ','-')}`}><Icon size={17}/><span>{item.label}</span></Link>; })}
+    {orderedLinks.map(item => { const Icon = item.icon; return <Link key={item.href} href={item.href} className="nav-link" aria-current={location === item.href ? 'page' : undefined} data-testid={`link-nav-${item.label.toLowerCase().replaceAll(' ','-')}`}><Icon size={17}/><span>{item.label}</span></Link>; })}
     {me.role === 'admin' && !mobile && <Link href="/admin" className="nav-link" aria-current={location === '/admin' ? 'page' : undefined} data-testid="link-nav-administration"><Users size={17}/><span>Administration</span></Link>}
   </nav>;
   return <div className="app-shell">
@@ -483,7 +489,7 @@ function AccessState({ kind, reason }: { kind: 'pending'|'denied'|'removed'; rea
 
 function Dashboard({ me }: { me: { name: string; role: 'admin' | 'staff' } }) {
   const [, setLocation] = useLocation();
-  const batchesQuery = useGetBatches({query:{queryKey:getGetBatchesQueryKey(),enabled:true}});
+  const batchesQuery = useGetBatches({query:{queryKey:getGetBatchesQueryKey(),enabled:false}});
   const settingsQuery = useGetSettings({query:{queryKey:getGetSettingsQueryKey(),enabled:true}});
   const requestsQuery = useGetAdminRequests({query:{queryKey:getGetAdminRequestsQueryKey(),enabled:me.role==='admin'}});
   const batches = batchesQuery.data ?? [];
@@ -491,11 +497,9 @@ function Dashboard({ me }: { me: { name: string; role: 'admin' | 'staff' } }) {
   const hasLogo=!!settingsQuery.data?.logoBase64;
   const previewSettings=useMemo(()=>settingsQuery.data?toSettingsInput(settingsQuery.data):null,[settingsQuery.data]);
   return <Page eyebrow="Today in your workspace" title={`Good to see you, ${me.name.split(' ')[0]}.`} subtitle="Your shared watermark is ready when your photos are. Start a batch, then download the month folder." action={<button className="primary-btn" onClick={()=>setLocation(hasLogo?'/process':'/settings')} type="button" disabled={settingsQuery.isLoading} data-testid="button-start-watermark">{hasLogo?<><ImagePlus size={17}/>Watermark photos<ArrowRight size={16}/></>:<><Settings2 size={17}/>Set your logo</>}</button>}>
-    {batchesQuery.isError&&!batchesQuery.data ? <QueryError onRetry={()=>void batchesQuery.refetch()} text="Batch history could not be loaded."/> : settingsQuery.isError&&!settingsQuery.data ? <QueryError onRetry={()=>void settingsQuery.refetch()} text="Shared watermark settings could not be loaded."/> : <>{(settingsQuery.isError||batchesQuery.isError)&&<div className="warning-surface" role="status" aria-live="polite" style={{marginBottom:16}}><AlertTriangle size={16} aria-hidden="true"/><p>Connection unavailable. Showing the workspace information cached on this device.</p></div>}<div className="dashboard-layout">
-      <section className="panel" style={{padding:0,overflow:'hidden'}}><div style={{padding:23}}><div className="inline-meta"><span className="status-pill success"><span className="status-dot"/>Shared watermark</span><span>Version {settingsQuery.data?.version ?? '—'}</span></div><h2 style={{marginTop:18,fontSize:22}}>Same mark, across every photo.</h2><p>Choose up to 10 images. The watermark is applied locally using your team’s current settings.</p><button type="button" className="secondary-btn" style={{marginTop:20}} onClick={()=>setLocation('/settings')} data-testid="button-view-settings"><Settings2 size={15}/>Review watermark settings</button>{!hasLogo&&<div className="empty-state" style={{marginTop:18}}><h3>Set your logo to start</h3><p>Upload the company logo in Logo and settings. It will be used for every local batch.</p></div>}</div><div className="photo-preview preview-frame" style={{height:230,borderRadius:0}}><TiledPreview settings={previewSettings} alt={hasLogo?'Sample photo with the current tiled watermark applied.':'Sample photo. Set a logo to preview the watermark.'}/></div></section>
+    {batchesQuery.isError&&!batchesQuery.data ? <QueryError onRetry={()=>void batchesQuery.refetch()} text="Batch history could not be loaded."/> : settingsQuery.isError&&!settingsQuery.data ? <QueryError onRetry={()=>void settingsQuery.refetch()} text="Shared watermark settings could not be loaded."/> : <>{(settingsQuery.isError||batchesQuery.isError)&&<div className="warning-surface" role="status" aria-live="polite" style={{marginBottom:16}}><AlertTriangle size={16} aria-hidden="true"/><p>Connection unavailable. Showing the workspace information cached on this device.</p></div>}<div className="overview-choices" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))',gap:16,marginBottom:18}}><button type="button" className="panel" onClick={()=>setLocation('/process')} data-testid="choice-watermark-photos" style={{textAlign:'left',padding:20,cursor:'pointer'}}><ImagePlus size={22} aria-hidden="true"/><h2 style={{marginTop:10,fontSize:18}}>Watermark photos</h2><p>Add your company logo to up to 10 photos.</p></button>{me.role==='admin'&&<button type="button" className="panel" onClick={()=>setLocation('/certificates')} data-testid="choice-generate-certificates" style={{textAlign:'left',padding:20,cursor:'pointer'}}><Award size={22} aria-hidden="true"/><h2 style={{marginTop:10,fontSize:18}}>Generate certificates</h2><p>Create certificates for your students and download them.</p></button>}</div><div className="dashboard-layout">
       <div style={{display:'grid',gap:18,alignContent:'start'}}><section className="panel"><div className="inline-meta"><Folder size={16}/><span>Current destination</span></div><h2 style={{marginTop:14}}>Pictures / {new Intl.DateTimeFormat('en-US',{month:'long'}).format(new Date())} {new Date().getFullYear()}</h2><p>Organized automatically by month when you download.</p></section>
-      <section className="panel"><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><div><div className="eyebrow">Recent batch</div><h2 style={{marginTop:8}}>{batchesQuery.isLoading?'Loading…':recent?`${recent.successCount} of ${recent.photoCount} photos saved`:'No batches yet'}</h2></div><History size={19} color="hsl(var(--muted-foreground))"/></div>{recent&&<p style={{marginTop:7}}>{new Date(recent.startedAt).toLocaleDateString()} · {recent.folder}</p>}<button className="quiet-btn" style={{paddingLeft:0,marginTop:12}} onClick={()=>setLocation('/history')} type="button" data-testid="button-open-history">View history<ArrowRight size={15}/></button></section>
-      {me.role==='admin'&&<Link href="/admin" className="panel admin-home-link" data-testid="link-home-admin"><Users size={18}/><span>Admin</span><span className="status-pill warning">{requestsQuery.data?.length??0} access requests</span><ArrowRight size={16}/></Link>}
+            {me.role==='admin'&&<Link href="/admin" className="panel admin-home-link" data-testid="link-home-admin"><Users size={18}/><span>Admin</span><span className="status-pill warning">{requestsQuery.data?.length??0} access requests</span><ArrowRight size={16}/></Link>}
       </div>
     </div></>}
   </Page>;
@@ -737,27 +741,6 @@ function ProcessPage() {
         ? 'The batch record is saved on this device and will sync when you reconnect.'
         : 'The history record could not be saved. Download the results before leaving this page.';
     }
-    createBatch.mutate(
-      { data: payload },
-      {
-        onSuccess: (batch) => {
-          client.setQueryData(
-            getGetBatchesQueryKey(),
-            (old: import('@workspace/api-client-react').Batch[] | undefined) => [
-              batch,
-              ...(old ?? []),
-            ],
-          );
-          announce(
-            `Batch recorded: ${batch.successCount} photos saved and ${batch.failedCount} failed.`,
-          );
-        },
-        onError: () =>
-          showError(
-            'Photos are ready, but the history record could not sync. Download them now and reconnect before your next batch.',
-          ),
-      },
-    );
     return null;
   };
   const process = async () => {
@@ -962,7 +945,7 @@ function ProcessPage() {
 }
 
 function HistoryPage() {
-  const query=useGetBatches({query:{queryKey:getGetBatchesQueryKey(),enabled:true}});
+  const query=useGetBatches({query:{queryKey:getGetBatchesQueryKey(),enabled:false}});
   const me=useGetMe({query:{queryKey:getGetMeQueryKey(),enabled:true}});
   const pendingCount=usePendingBatchCount(me.data?.email??'');
   const batches=useMemo(()=>[...(query.data??[])].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)),[query.data]);
@@ -1585,6 +1568,8 @@ function Router() {
     <Route path="/process">{()=><Guarded><ProcessPage/></Guarded>}</Route>
     <Route path="/history">{()=><Guarded><HistoryPage/></Guarded>}</Route>
     <Route path="/admin">{()=><Guarded><AdminPage/></Guarded>}</Route>
+    <Route path="/certificates">{()=><Guarded><CertificatesPage/></Guarded>}</Route>
+    <Route path="/certificate-generation">{()=><Guarded><CertificateGenerationPage/></Guarded>}</Route>
     <Route component={NotFound}/>
   </Switch></ErrorBoundary>;
 }

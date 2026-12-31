@@ -14,7 +14,7 @@
         "EXPO_PUBLIC_DOMAIN": "photo-watermarker-api.expo.app"
       },
       "android": {
-        "image": "latest",
+        "image": "sdk-58",
         "buildType": "apk"
       }
     }

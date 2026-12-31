@@ -2,7 +2,7 @@
 // The key is a server-only secret; it is never sent to clients.
 import { ApiError } from "./http";
 
-type Method = "GET" | "POST" | "PATCH";
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 function env(name: string): string | undefined {
   return process.env[name]?.trim() || undefined;
@@ -63,4 +63,8 @@ export function upsert<T>(table: string, body: unknown, onConflict: string): Pro
 
 export function update<T>(table: string, filter: URLSearchParams, body: unknown): Promise<T[]> {
   return request<T>("PATCH", table, { query: filter, body, prefer: "return=representation" });
+}
+
+export function remove(table: string, filter: URLSearchParams): Promise<unknown[]> {
+  return request<unknown>("DELETE", table, { query: filter, prefer: "return=minimal" });
 }

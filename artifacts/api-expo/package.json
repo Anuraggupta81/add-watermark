@@ -13,6 +13,8 @@
     "@workspace/api-zod": "workspace:*",
     "expo": "~58.0.16",
     "expo-router": "~58.0.24",
+    "fflate": "^0.8.4",
+    "pdf-lib": "^1.17.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.0",
