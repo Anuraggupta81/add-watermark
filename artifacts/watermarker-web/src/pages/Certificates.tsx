@@ -353,7 +353,7 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
       {error ? <div className="error-surface" role="alert"><p>{error}</p></div> : null}
       {message ? <div className="panel" role="status" style={{ padding: 12, marginTop: 10 }}><p>{message}</p></div> : null}
       {!detail ? <p>Loading…</p> : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 320px', gap: 20, marginTop: 16 }}>
+        <div className="cert-layout">
           <div>
             <section className="panel" style={{ padding: 16 }}>
               <div ref={canvasRef} style={{ position: 'relative', width: '100%', aspectRatio: `${draft?.width ?? 1000} / ${draft?.height ?? 700}`, background: '#f7f3ee', border: '1px solid #d9cfc5', overflow: 'hidden', userSelect: 'none' }}>
@@ -486,6 +486,102 @@ function ProjectEditor({ id, onBack }: { id: number; onBack: () => void }) {
             </section>
           </aside>
         </div>
+      )}
+    </main>
+  );
+}
+
+// Certificate generation: pick a certificate, check its students, and generate
+// every certificate at once. Shown as its own tab for admins.
+export function CertificateGenerationPage() {
+  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [detail, setDetail] = useState<ProjectDetail | null>(null);
+  const [students, setStudents] = useState<Recipient[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api<ProjectSummary[]>('/api/certificates')
+      .then((list) => {
+        setProjects(list);
+        if (list.length > 0) setSelectedId(list[0].id);
+      })
+      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Could not load certificates.'));
+  }, []);
+
+  const loadSelected = async (id: number) => {
+    const [project, list] = await Promise.all([
+      api<ProjectDetail>(`/api/certificates/${id}`),
+      api<Recipient[]>(`/api/certificates/${id}/recipients`),
+    ]);
+    setDetail(project);
+    setStudents(list);
+  };
+
+  useEffect(() => {
+    if (selectedId === null) return;
+    setMessage(null);
+    setError(null);
+    loadSelected(selectedId).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Could not open this certificate.'));
+  }, [selectedId]);
+
+  const generateAll = async () => {
+    if (selectedId === null || !detail) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/certificates/${selectedId}/generate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token()}` },
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new ApiProblem(body.error ?? 'The certificates could not be generated.');
+      }
+      downloadBlob(await response.blob(), `${detail.title} - certificates.zip`);
+      await loadSelected(selectedId);
+      setMessage(`${students.length} certificates generated. The ZIP has been downloaded.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Something went wrong. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ready = !!detail?.draft && students.length > 0;
+
+  return (
+    <main className="content" style={{ maxWidth: 800 }}>
+      <h1 className="auth-heading" style={{ fontSize: 28 }}>Certificate generation</h1>
+      <p className="inline-meta">Choose a certificate, check its students, then generate every certificate at once.</p>
+      {error ? <div className="error-surface" role="alert"><p>{error}</p></div> : null}
+      {message ? <div className="panel" role="status" style={{ padding: 12, marginTop: 10 }}><p>{message}</p></div> : null}
+      {projects === null ? <p style={{ marginTop: 16 }}>Loading…</p> : projects.length === 0 ? (
+        <section className="panel" style={{ marginTop: 16, padding: 20 }}><p>No certificates yet. Create one under Certificates first.</p></section>
+      ) : (
+        <section className="panel" style={{ marginTop: 16, padding: 20, display: 'grid', gap: 14 }}>
+          <label className="field-label" htmlFor="gen-project">Certificate</label>
+          <select id="gen-project" className="input-field" value={selectedId ?? ''} onChange={(e) => setSelectedId(Number(e.currentTarget.value))}>
+            {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+          </select>
+          {detail ? (
+            <>
+              <p>Draft: {detail.draft ? 'uploaded' : 'not uploaded yet'} · Students: {students.length} · Generated before: {detail.generatedCount}</p>
+              {students.length > 0 ? (
+                <ul style={{ margin: 0, paddingLeft: 20, maxHeight: 200, overflow: 'auto' }}>
+                  {students.map((student) => <li key={student.id}>{student.rowNumber}. {student.fullName}</li>)}
+                </ul>
+              ) : <p className="inline-meta">No students yet. Add the student list under Certificates.</p>}
+              {!detail.draft ? <p className="inline-meta">Upload a draft under Certificates before generating.</p> : null}
+              <button className="primary-btn" type="button" disabled={busy || !ready} onClick={() => void generateAll()}>
+                {busy ? 'Generating…' : `Generate ${students.length} certificates and download`}
+              </button>
+            </>
+          ) : <p>Loading…</p>}
+        </section>
       )}
     </main>
   );
